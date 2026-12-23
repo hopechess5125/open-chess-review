@@ -1,0 +1,91 @@
+// Turns numbers and board facts into a move label.
+import { VALUE, alreadyHanging, capturable, pieces } from './tactics.js';
+
+export const LABELS = {
+  brilliant: { name: 'Brilliant', symbol: '!!', color: '#1fb5a8' },
+  great: { name: 'Great', symbol: '!', color: '#4b86d8' },
+  best: { name: 'Best', symbol: '★', color: '#6fa84a' },
+  excellent: { name: 'Excellent', symbol: '✓', color: '#7fae5b' },
+  good: { name: 'Good', symbol: '●', color: '#8fa885' },
+  book: { name: 'Book', symbol: '≡', color: '#a98a68' },
+  forced: { name: 'Forced', symbol: '→', color: '#8c93a0' },
+  inaccuracy: { name: 'Inaccuracy', symbol: '?!', color: '#e6b53c' },
+  mistake: { name: 'Mistake', symbol: '?', color: '#e8863a' },
+  miss: { name: 'Miss', symbol: '✕', color: '#e0685c' },
+  blunder: { name: 'Blunder', symbol: '??', color: '#d13b36' },
+};
+
+// Winning chances lost, in percent. These are Chess.com's published bands.
+export const BANDS = [[2, 'excellent'], [5, 'good'], [10, 'inaccuracy'], [20, 'mistake'], [Infinity, 'blunder']];
+
+const NEARLY_BEST = 3;        // a Brilliant move may be this far from the best one
+const ONLY_MOVE_GAP = 15;     // second-best move is at least this much worse
+const NOT_LOSING = 35;        // a Brilliant move must leave at least these winning chances
+const ALREADY_WON = 95;       // no Brilliant when already this far ahead, unless it forces checkmate
+const FEW_PIECES = 4;         // a piece for a pawn is routine with this few pieces left (no kings, pawns)
+const ALREADY_WINNING = 90;   // no Brilliant when an ordinary move also wins
+const STILL_FINE = 40;        // a Miss throws away a chance but does not lose
+const BLUNDERED = 15;         // the opponent's last move lost at least this much
+const PUNISHING_GAP = 5;      // the best answer to a blunder beats the next move by this much
+const CLEARLY_BETTER = 60;    // the only winning move: at least this good after it...
+const WORSE = 40;             // ...and below this with any other move
+
+/**
+ * The piece a move newly offers, worth clearly more than what it captured; null if none.
+ * Leaving a piece under attack counts too, unless the player was in check: then there was
+ * no choice, and a piece that was already hanging is not a sacrifice.
+ */
+export function sacrificed(before, after, move) {
+  const old = new Set(before.inCheck() ? alreadyHanging(before).map(t => t.square) : []);
+  const offered = capturable(after).filter(t => t.type !== 'p' && (t.square === move.to || !old.has(t.square)));
+  if (!offered.length) return null;
+  const taken = move.captured ? VALUE[move.captured] : 0;
+  // Compare the pieces themselves: a knight for a pawn is a sacrifice even if another pawn comes back.
+  if (move.captured === 'p' && pieces(after).filter(p => p.type !== 'p' && p.type !== 'k').length <= FEW_PIECES) return null;
+  return offered.find(t => VALUE[t.type] - taken >= 2 && t.gain > taken && t.gain >= 2
+    // A quiet move that merely leaves another piece under attack is not an offer.
+    && (t.square === move.to || move.captured)) || null;
+}
+
+/**
+ * Why a best move is Great, or null. Chess.com does not publish its rule; this one is
+ * fitted to games where its labels are known.
+ *   'only'     - every other move is far worse, and it is not just an easy capture
+ *   'punishes' - the best answer to a blunder
+ *   'saves'    - the one move that keeps a clear advantage
+ */
+export function greatReason(m) {
+  if (!m.isBest || m.secondWin === null || m.winAfter < STILL_FINE || m.after.isCheckmate()) return null;
+  // Taking back is obvious, however bad the alternatives are.
+  if (m.move.captured && m.previous?.captured && m.previous.to === m.move.to) return null;
+  // So is moving an attacked piece to safety.
+  if (!m.move.captured && alreadyHanging(m.before).some(t => t.square === m.move.from)) return null;
+  const gap = m.winBefore - m.secondWin;
+  // Winning a whole piece is easy to see; a pawn grab can still be hard to find.
+  const freePiece = m.move.captured && m.move.captured !== 'p'
+    && capturable(m.before).some(t => t.square === m.move.to);
+  if (!freePiece && gap >= ONLY_MOVE_GAP) return 'only';
+  if (!m.move.captured && m.opponentLoss >= BLUNDERED && gap >= PUNISHING_GAP) return 'punishes';
+  if (m.winAfter >= CLEARLY_BETTER && m.secondWin < WORSE) return 'saves';
+  return null;
+}
+
+/**
+ * m: {before, after, move, score, winBefore, winAfter, loss, secondWin, isBest, inBook,
+ *     legalMoves, opponentLoss, previous}
+ */
+export function classify(m) {
+  if (m.inBook) return 'book';
+  if (m.legalMoves === 1) return 'forced';
+
+  if (m.isBest || m.loss <= NEARLY_BEST) {
+    const plainAlternative = m.secondWin ?? 0;
+    if (!m.after.isCheckmate() && !m.move.promotion && (m.winBefore < ALREADY_WON || m.score.mate > 0) && m.winAfter >= NOT_LOSING && plainAlternative < ALREADY_WINNING
+      && sacrificed(m.before, m.after, m.move)) return 'brilliant';
+
+    if (greatReason(m)) return 'great';
+  }
+  if (m.isBest) return 'best';
+  if (m.opponentLoss >= 10 && m.loss >= 10 && m.winAfter >= STILL_FINE) return 'miss';
+  return BANDS.find(([limit]) => m.loss <= limit)[1];
+}

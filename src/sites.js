@@ -1,0 +1,169 @@
+// Everything that knows about lichess.org and chess.com lives here.
+// Classic script: shared by the content script, the review page and the tests.
+(() => {
+  const LICHESS_FINISHED = new Set([
+    'mate', 'resign', 'stalemate', 'timeout', 'draw', 'outoftime', 'cheat',
+    'noStart', 'unknownFinish', 'insufficientMaterialClaim', 'variantEnd', 'aborted',
+  ]);
+  const LICHESS_LIVE = new Set(['created', 'started']);
+  // Lichess pages whose path happens to look like an 8-character game id.
+  const LICHESS_PAGES = new Set(['analysis', 'training', 'practice', 'features']);
+
+  /** What a URL is: null (not a game), {playing:true}, or a game reference. */
+  function parseUrl(href) {
+    let url;
+    try { url = new URL(href); } catch { return null; }
+    if (url.hostname === 'lichess.org') {
+      const m = url.pathname.match(/^\/(?:game\/)?([a-zA-Z0-9]{8})([a-zA-Z0-9]{4})?(?:\/(white|black))?\/?$/);
+      if (!m || LICHESS_PAGES.has(m[1])) return null;
+      return { site: 'lichess', id: m[1], orientation: m[3] || null };
+    }
+    if (url.hostname === 'www.chess.com') {
+      const m = url.pathname.match(/^\/(?:[a-z]{2}(?:-[A-Z]{2})?\/)?(?:analysis\/)?game\/(?:(live|daily)\/)?(\d+)/);
+      if (m) return { site: 'chesscom', id: m[2], pool: m[1] || null, orientation: null };
+      // A game can start here before the address changes to the game's own page.
+      if (/^\/play\/(online|arena|tournament)/.test(url.pathname)) return { site: 'chesscom', playing: true };
+    }
+    return null;
+  }
+
+  function gameApiUrl(ref) {
+    return ref.site === 'lichess'
+      ? `https://lichess.org/game/export/${ref.id}?clocks=false&evals=false&opening=false`
+      : `https://www.chess.com/callback/${ref.pool}/game/${ref.id}`;
+  }
+
+  /**
+   * Addresses to ask, in order. Chess.com's short links do not say whether a game was
+   * live or daily. New live games have 12-digit ids and are "not found" while being
+   * played, so a long id is never looked up as a daily game: an unrelated finished
+   * daily game must not make a running one look finished.
+   */
+  function candidates(ref) {
+    if (ref.site === 'lichess' || ref.pool) return [ref];
+    const pools = ref.id.length <= 10 ? ['live', 'daily'] : ['live'];
+    return pools.map(pool => ({ ...ref, pool }));
+  }
+
+  /** Which side the site's own board shows at the bottom; null when unknown. */
+  function boardSide(ref, doc) {
+    if (ref?.site !== 'lichess') return null;   // Chess.com says it in the game data
+    const board = doc.querySelector('.main-board .cg-wrap, .round__app__board .cg-wrap, .cg-wrap');
+    if (!board) return null;
+    return board.classList.contains('orientation-black') ? 'black' : 'white';
+  }
+
+  const TCN = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?{~}(^)[_]@#$,./&-*++=';
+  const square = i => 'abcdefgh'[i % 8] + (Math.floor(i / 8) + 1);
+
+  /** Chess.com's two-characters-per-move notation -> UCI moves. */
+  function decodeTcn(text) {
+    if (text.length % 2) throw new Error('Unexpected move data');
+    const moves = [];
+    for (let i = 0; i < text.length; i += 2) {
+      const from = TCN.indexOf(text[i]);
+      let to = TCN.indexOf(text[i + 1]);
+      if (from < 0 || from > 63 || to < 0) throw new Error('Unexpected move data');
+      let promotion = '';
+      if (to > 63) {
+        promotion = 'qnrb'[Math.floor((to - 64) / 3)];
+        if (!promotion) throw new Error('Unexpected move data');
+        to = from + (from < 16 ? -8 : 8) + ((to - 1) % 3) - 1;
+      }
+      moves.push(square(from) + square(to) + promotion);
+    }
+    return moves;
+  }
+
+  /**
+   * Raw site response -> {state, game?, reason?}.
+   * 'finished' is only ever returned when the site explicitly says so.
+   */
+  function readGame(ref, data) {
+    return ref.site === 'lichess' ? readLichess(ref, data) : readChesscom(ref, data);
+  }
+
+  function readLichess(ref, d) {
+    if (!d || LICHESS_LIVE.has(d.status)) return { state: d ? 'live' : 'unknown' };
+    if (!LICHESS_FINISHED.has(d.status)) return { state: 'unknown', reason: 'Unrecognised game status' };
+    if (d.variant !== 'standard' && d.variant !== 'fromPosition') {
+      return { state: 'unsupported', reason: 'Only standard chess can be reviewed' };
+    }
+    const moves = (d.moves || '').split(' ').filter(Boolean);
+    if (moves.length < 2) return { state: 'unsupported', reason: 'Too few moves to review' };
+    const player = p => ({
+      name: p?.user?.name || (p?.aiLevel ? `Stockfish level ${p.aiLevel}` : 'Anonymous'),
+      title: p?.user?.title || '',
+      rating: p?.rating || null,
+    });
+    return {
+      state: 'finished',
+      game: {
+        finished: true,
+        site: 'lichess',
+        id: ref.id,
+        url: `https://lichess.org/${ref.id}`,
+        orientation: ref.orientation || 'white',
+        white: player(d.players?.white),
+        black: player(d.players?.black),
+        result: d.winner === 'white' ? '1-0' : d.winner === 'black' ? '0-1' : '½-½',
+        startFen: d.initialFen || null,
+        moves,
+      },
+    };
+  }
+
+  function readChesscom(ref, d) {
+    const g = d?.game;
+    if (!g || typeof g.isFinished !== 'boolean') {
+      return { state: 'unknown', reason: 'Chess.com sent an unexpected response' };
+    }
+    if (!g.isFinished) return { state: 'live' };
+    const h = g.pgnHeaders || {};
+    if ((g.type && g.type !== 'chess') || (h.Variant && h.Variant !== 'Standard')) {
+      return { state: 'unsupported', reason: 'Only standard chess can be reviewed' };
+    }
+    if (typeof g.moveList !== 'string') return { state: 'unknown', reason: 'Chess.com sent no move list' };
+    let moves;
+    try { moves = decodeTcn(g.moveList); } catch (e) { return { state: 'unknown', reason: e.message }; }
+    if (moves.length < 2) return { state: 'unsupported', reason: 'Too few moves to review' };
+    return {
+      state: 'finished',
+      game: {
+        finished: true,
+        site: 'chesscom',
+        id: ref.id,
+        url: `https://www.chess.com/game/${ref.pool}/${ref.id}`,
+        // The bottom player is the signed-in user when they played this game.
+        orientation: d.players?.bottom?.color === 'black' ? 'black' : 'white',
+        white: { name: h.White || 'White', title: '', rating: Number(h.WhiteElo) || null },
+        black: { name: h.Black || 'Black', title: '', rating: Number(h.BlackElo) || null },
+        result: (h.Result || '').replace('1/2-1/2', '½-½'),
+        startFen: h.FEN || null,
+        moves,
+      },
+    };
+  }
+
+  async function fetchGame(ref) {
+    try {
+      for (const candidate of candidates(ref)) {
+        const res = await fetch(gameApiUrl(candidate), {
+          headers: { Accept: 'application/json' },
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        if (res.status === 404) continue;
+        if (!res.ok) return { state: 'unknown', reason: `The site answered with error ${res.status}` };
+        return readGame(candidate, await res.json());
+      }
+      // Lichess has other pages with 8-letter addresses; those are simply not games.
+      if (ref.site === 'lichess') return { state: 'none' };
+      return { state: 'unknown', reason: 'Chess.com does not share this game. It may still be running, or be a guest game' };
+    } catch {
+      return { state: 'unknown', reason: 'Could not read the game from the site' };
+    }
+  }
+
+  globalThis.OCR_SITES = { parseUrl, readGame, decodeTcn, fetchGame, candidates, boardSide };
+})();
