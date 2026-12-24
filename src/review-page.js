@@ -3,6 +3,8 @@ import { Chessground } from './vendor/chessground.min.js';
 import { findBlockers, SITE_PATTERNS } from './core/guard.js';
 import { analysePositions } from './core/engine.js';
 import { buildReview, finalPosition, replay } from './core/review.js';
+import { wonBy } from './core/boards.js';
+import { variantOf } from './core/variants.js';
 import { formatScore } from './core/score.js';
 import { LABELS } from './core/classify.js';
 import { nextKeyMoment } from './core/key-moments.js';
@@ -33,7 +35,7 @@ function svg(tag, props, ...children) {
 const badge = (label, small) =>
   el('span', { class: `badge${small ? ' small' : ''}`, style: `background:${LABELS[label].color}`, 'aria-hidden': 'true' }, LABELS[label].symbol);
 
-let game, played, openings, board;
+let game, variant, played, openings, board;
 let evals = [];
 let review = null;
 let me = 'w';              // the side whose games are saved
@@ -96,7 +98,7 @@ async function analyse() {
   try {
     const finished = await analysePositions(jobs, {
       depth, workers: WORKERS, signal: mine.signal,
-      createWorker: () => new Worker('vendor/stockfish/stockfish-19-lite-single.js'),
+      createWorker: () => new Worker(variant.engine.script), options: variant.options,
       onResult: (i, r) => { evals[i] = r; progress(); },
     });
     if (!finished || run !== mine) return;
@@ -113,7 +115,8 @@ async function analyse() {
   }
 }
 
-const historyKey = c => `${game.site}:${sideName(c).toLowerCase()}`;
+// Each variant has its own habits, so its games are counted apart.
+const historyKey = c => `${game.site}:${sideName(c).toLowerCase()}${game.variant === 'standard' ? '' : `:${game.variant}`}`;
 const isAnonymous = c => game.site === 'lichess' && sideName(c) === 'Anonymous';
 
 /** Saves this game's counts for the player; a storage problem must not cost the user the review. */
@@ -143,7 +146,7 @@ function restart() {
   stopEngine();
   review = null;
   preview = null;
-  evals = played.fens.map(finalPosition);
+  evals = played.boards.map(finalPosition);
   for (const id of ['coach', 'graph', 'summary']) $(id).hidden = true;
   $('report-wait').hidden = false;
   selectTab('report');
@@ -168,12 +171,15 @@ const sideName = c => (c === 'w' ? game.white.name : game.black.name);
 
 function renderPlayers() {
   const sofar = review?.accuracyAt(ply);
+  const at = played.boards[ply];
+  const checks = at.checksLeft && (color => at.checksLeft(color));
   const fill = (node, color) => {
     const p = color === 'w' ? game.white : game.black;
     node.replaceChildren(
       el('span', { class: `dot ${color}` }),
       el('span', { class: 'name' }, `${p.title ? `${p.title} ` : ''}${p.name}`),
       el('span', { class: 'dim' }, p.rating ? `${p.rating}` : ''),
+      ...(checks ? [el('span', { class: 'dim' }, `Checks: ${3 - checks(color)} of 3`)] : []),
       ...(sofar ? [el('span', { class: 'sofar', title: 'Accuracy counting only the moves up to this position' },
         'Accuracy so far ', el('b', {}, percent(sofar[color])))] : []),
     );
@@ -185,8 +191,8 @@ function renderPlayers() {
 function renderMoves() {
   const box = $('moves');
   const rows = [];
-  const [, turn, , , , number] = played.fens[0].split(' ');
-  let n = +number;
+  const turn = played.boards[0].turn();
+  let n = played.boards[0].moveNumber();
   played.moves.forEach((m, i) => {
     if (m.color === 'w' || i === 0) rows.push(el('span', { class: 'no' }, `${n}.`));
     if (i === 0 && turn === 'b') rows.push(el('span', { class: 'dim' }, '…'));
@@ -220,6 +226,7 @@ function renderHistory(us) {
   const records = history[historyKey(us)] || [];
   if (!records.length) return [];
   const t = trends(records);
+  const gamesName = game.variant === 'standard' ? 'games' : `${variant.name} games`;
   const clear = el('button', { class: 'quiet', onclick: () => {
     if (clear.dataset.sure) { clearHistory(); return; }
     clear.dataset.sure = '1';
@@ -236,7 +243,7 @@ function renderHistory(us) {
       ...t.phases.filter(p => p.moves).map(p => el('tr', {}, el('th', { class: 'label', scope: 'row' }, `${p.name}${p.name === t.weakest ? ' (weakest)' : ''}`),
         el('td', {}, String(p.mistakes)), el('td', {}, percent(p.rate))))),
   ];
-  return [el('section', { id: 'history' }, el('h2', {}, us === me ? 'Your recent games' : `${sideName(us)}: recent games`), ...body,
+  return [el('section', { id: 'history' }, el('h2', {}, us === me ? `Your recent ${gamesName}` : `${sideName(us)}: recent ${gamesName}`), ...body,
     el('p', { class: 'dim' }, 'Saved only in this browser. ', clear))];
 }
 
@@ -263,6 +270,7 @@ function renderReport() {
       const cells = [us, them].map(c => review.counts[c][l]);
       return row([badge(l, true), LABELS[l].name], cells, cells.some(Boolean) ? '' : 'none');
     })),
+    el('p', { class: 'dim' }, `${game.variant === 'standard' ? '' : `${variant.name}. `}Analyzed with ${variant.engine.name}.`),
     ...(review.opening ? [el('p', { class: 'dim' }, `Opening: ${review.opening}`)] : []),
   );
   $('summary').hidden = false;
@@ -320,7 +328,7 @@ function renderCoach() {
   const m = review.moves[ply - 1];
   const parts = [
     el('div', { class: 'verdict' }, badge(m.label), `${m.move.san}: ${LABELS[m.label].name}`,
-      el('span', { class: 'score' }, m.after.isCheckmate() ? 'Checkmate' : formatScore(m.whiteAfter))),
+      el('span', { class: 'score' }, wonBy(m.after) ?? formatScore(m.whiteAfter))),
     el('p', {}, m.text),
   ];
   const lineRow = (title, line) => el('div', { class: 'line' }, el('span', { class: 'dim' }, title),
@@ -329,7 +337,7 @@ function renderCoach() {
       onclick: () => { stopPlaying(); preview = { line, index }; draw(); },
     }, san)));
   if (m.afterShown.length) parts.push(lineRow(`After ${m.move.san}:`, m.afterShown));
-  if (m.bestShown.length && !m.after.isCheckmate()) parts.push(lineRow(m.afterShown.length ? 'Better:' : 'Best line:', m.bestShown));
+  if (m.bestShown.length && !wonBy(m.after)) parts.push(lineRow(m.afterShown.length ? 'Better:' : 'Best line:', m.bestShown));
   if (preview) parts.push(el('div', { class: 'line' }, el('button', { onclick: () => { preview = null; draw(); } }, 'Back to game')));
   box.replaceChildren(...parts);
 }
@@ -473,11 +481,14 @@ async function start() {
     $('bar').hidden = true;
     return;
   }
+  variant = variantOf(game);
   played = replay(game);
-  openings = await (await fetch('data/openings.json')).json();
+  // Opening names belong to the normal starting position and rules.
+  openings = game.variant === 'standard' ? await (await fetch('data/openings.json')).json() : {};
   depth = (await chrome.storage.local.get('depth')).depth || depth;
   orientation = game.orientation;
   document.title = `${game.white.name} vs ${game.black.name} · Game review`;
+  if (game.variant !== 'standard') document.querySelector('h1').textContent = `${variant.name} review`;
   $('source').href = game.url;
   board = Chessground($('board'), { fen: played.fens[0], orientation, viewOnly: true, coordinates: true, animation: { duration: 180 } });
   bindControls();

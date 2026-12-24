@@ -1,0 +1,194 @@
+diff --git a/src/main.cpp b/src/main.cpp
+index 13f3e26..3c0f922 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -53,11 +53,5 @@ int main(int argc, char* argv[]) {
+     Search::clear();  // After threads are up
+     Eval::NNUE::init();
+ 
+-    UCI::loop(argc, argv);
+-
+-    Threads.set(0);
+-    variants.clear_all();
+-    pieceMap.clear_all();
+-    delete XBoard::stateMachine;
+     return 0;
+ }
+diff --git a/src/thread.cpp b/src/thread.cpp
+index b025b85..3bd793d 100644
+--- a/src/thread.cpp
++++ b/src/thread.cpp
+@@ -37,10 +37,9 @@ ThreadPool Threads;  // Global object
+ /// in idle_loop(). Note that 'searching' and 'exit' should be already set.
+ 
+ Thread::Thread(size_t n) :
+-    idx(n),
+-    stdThread(&Thread::idle_loop, this) {
++    idx(n) {
+ 
+-    wait_for_search_finished();
++    searching = false;  // no thread is launched: start_searching() searches directly
+ }
+ 
+ 
+@@ -51,9 +50,6 @@ Thread::~Thread() {
+ 
+     assert(!searching);
+ 
+-    exit = true;
+-    start_searching();
+-    stdThread.join();
+ }
+ 
+ 
+@@ -83,9 +79,9 @@ void Thread::clear() {
+ 
+ void Thread::start_searching() {
+ 
+-    std::lock_guard<std::mutex> lk(mutex);
+     searching = true;
+-    cv.notify_one();  // Wake up the thread in idle_loop()
++    search();
++    searching = false;
+ }
+ 
+ 
+@@ -94,47 +90,9 @@ void Thread::start_searching() {
+ 
+ void Thread::wait_for_search_finished() {
+ 
+-    std::unique_lock<std::mutex> lk(mutex);
+-    cv.wait(lk, [&] { return !searching; });
+ }
+ 
+ 
+-/// Thread::idle_loop() is where the thread is parked, blocked on the
+-/// condition variable, when it has no work to do.
+-
+-void Thread::idle_loop() {
+-
+-    // If OS already scheduled us on a different group than 0 then don't overwrite
+-    // the choice, eventually we are one of many one-threaded processes running on
+-    // some Windows NUMA hardware, for instance in fishtest. To make it simple,
+-    // just check if running threads are below a threshold, in this case all this
+-    // NUMA machinery is not needed.
+-    if (Options["Threads"] > 8)
+-        WinProcGroup::bindThisThread(idx);
+-
+-    while (true)
+-    {
+-        std::unique_lock<std::mutex> lk(mutex);
+-        searching = false;
+-        cv.notify_one();  // Wake up anyone waiting for search finished
+-        // Start ponder search from separate thread to prevent deadlock
+-        if (Threads.size() && this == Threads.main() && XBoard::stateMachine
+-            && XBoard::stateMachine->ponderMove)
+-        {
+-            NativeThread t(&XBoard::StateMachine::start_pending_ponder, XBoard::stateMachine);
+-            t.detach();
+-        }
+-        cv.wait(lk, [&] { return searching; });
+-
+-        if (exit)
+-            return;
+-
+-        lk.unlock();
+-
+-        search();
+-    }
+-}
+-
+ /// ThreadPool::set() creates/destroys threads to match the requested number.
+ /// Created and launched threads will immediately go to sleep in idle_loop.
+ /// Upon resizing, threads are recreated to allow for binding if necessary.
+diff --git a/src/thread.h b/src/thread.h
+index 4f2f1ed..292ad2c 100644
+--- a/src/thread.h
++++ b/src/thread.h
+@@ -45,14 +45,12 @@ class Thread {
+     std::condition_variable cv;
+     size_t                  idx;
+     bool                    exit = false, searching = true;  // Set before starting std::thread
+-    NativeThread            stdThread;
+ 
+    public:
+     explicit Thread(size_t);
+     virtual ~Thread();
+     virtual void search();
+     void         clear();
+-    void         idle_loop();
+     void         start_searching();
+     void         wait_for_search_finished();
+     size_t       id() const { return idx; }
+diff --git a/src/tt.cpp b/src/tt.cpp
+index 4ae5db5..e390f2d 100644
+--- a/src/tt.cpp
++++ b/src/tt.cpp
+@@ -82,26 +82,7 @@ void TranspositionTable::resize(size_t mbSize) {
+ 
+ void TranspositionTable::clear() {
+ 
+-    std::vector<std::thread> threads;
+-
+-    for (size_t idx = 0; idx < Options["Threads"]; ++idx)
+-    {
+-        threads.emplace_back([this, idx]() {
+-            // Thread binding gives faster search on systems with a first-touch policy
+-            if (Options["Threads"] > 8)
+-                WinProcGroup::bindThisThread(idx);
+-
+-            // Each thread will zero its part of the hash table
+-            const size_t stride = size_t(clusterCount / Options["Threads"]),
+-                         start  = size_t(stride * idx),
+-                         len    = idx != Options["Threads"] - 1 ? stride : clusterCount - start;
+-
+-            std::memset(&table[start], 0, len * sizeof(Cluster));
+-        });
+-    }
+-
+-    for (std::thread& th : threads)
+-        th.join();
++    std::memset(&table[0], 0, clusterCount * sizeof(Cluster));
+ }
+ 
+ 
+diff --git a/src/uci.cpp b/src/uci.cpp
+index e2e62d5..39a85e0 100644
+--- a/src/uci.cpp
++++ b/src/uci.cpp
+@@ -675,3 +675,35 @@ bool UCI::is_valid_option(UCI::OptionsMap& options, std::string& name) {
+ Protocol CurrentProtocol = UCI_GENERAL;  // Global object
+ 
+ }  // namespace Stockfish
++
++#include <emscripten.h>
++
++extern "C" EMSCRIPTEN_KEEPALIVE void uci_command(const char* text) {
++    using namespace Stockfish;
++    static Position          pos;
++    static StateListPtr      states(new std::deque<StateInfo>(1));
++    static std::vector<Move> banmoves;
++    static bool              ready = false;
++    std::istringstream       is(text);
++    std::string              token;
++    if (!ready)
++    {
++        ready                = true;
++        XBoard::stateMachine = new XBoard::StateMachine(pos, states);
++        std::istringstream start("startpos");
++        position(pos, start, states);
++    }
++    is >> std::skipws >> token;
++    if (token == "uci")
++        sync_cout << "id name " << engine_info(true) << "\n" << Options << "\nuciok" << sync_endl;
++    else if (token == "setoption")
++        setoption(is);
++    else if (token == "position")
++        position(pos, is, states);
++    else if (token == "go")
++        go(pos, is, states, banmoves);
++    else if (token == "ucinewgame")
++        Search::clear();
++    else if (token == "isready")
++        sync_cout << "readyok" << sync_endl;
++}

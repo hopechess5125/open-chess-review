@@ -1,6 +1,7 @@
 // Creates dist/chrome and dist/firefox. The code is identical; only the manifest differs.
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { checkEngines } from './check-engines.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const { version } = JSON.parse(readFileSync(`${root}package.json`, 'utf8'));
@@ -30,6 +31,7 @@ const targets = {
   },
 };
 
+checkEngines();
 for (const [name, manifest] of Object.entries(targets)) {
   const out = `${root}dist/${name}`;
   rmSync(out, { recursive: true, force: true });

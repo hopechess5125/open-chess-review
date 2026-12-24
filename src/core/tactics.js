@@ -1,9 +1,11 @@
 // Board facts used by the labels and the explanations. Pure rules, no engine.
-import { Chess } from '../vendor/chess.js';
+import { copy } from './boards.js';
 
 export const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 export const NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 export const other = c => (c === 'w' ? 'b' : 'w');
+/** How engines write a move; Chess960 castling has its own way. */
+export const uciOf = m => m.uci ?? m.from + m.to + (m.promotion || '');
 export const uciMove = uci => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
 
 const file = sq => sq.charCodeAt(0) - 97;
@@ -21,7 +23,7 @@ export function passTurn(chess) {
   const f = chess.fen().split(' ');
   f[1] = other(f[1]);
   f[3] = '-';
-  return new Chess(f.join(' '), { skipValidation: true });
+  return copy(chess, f.join(' '));
 }
 
 /** Pieces of the side to move that the opponent could already win if it were their turn. */
@@ -29,7 +31,7 @@ export function alreadyHanging(chess) {
   const f = chess.fen().split(' ');
   f[1] = other(f[1]);
   f[3] = '-';
-  return capturable(new Chess(f.join(' '), { skipValidation: true }));
+  return capturable(copy(chess, f.join(' ')));
 }
 
 /** Plays the least valuable legal capture on a square; null (and no change) when there is none. */
@@ -151,17 +153,17 @@ export const balance = (chess, us) =>
  * engine's own evaluation; otherwise it is reported as no change.
  * score = evaluation of the line from our side.
  */
-export function settledLine(fen, line, us, score) {
+export function settledLine(start, line, us, score) {
   const length = Math.min(line.length, 8);
   const cuts = [length, length - 1, length - 2].filter(n => n >= Math.min(2, length) && n > 0);
-  const results = cuts.map(n => playLine(fen, line, us, n));
+  const results = cuts.map(n => playLine(start, line, us, n));
   const full = results[0];
   const none = { ...(full || { sans: [], mate: false }), net: 0, won: [], lost: [] };
   if (!full) return none;
   const smallest = results.reduce((a, b) => (Math.abs(b.net) < Math.abs(a.net) ? b : a));
   if (!smallest.net || !results.every(r => Math.sign(r.net) === Math.sign(smallest.net))) return none;
   if (score.cp !== undefined) {
-    const gap = score.cp / 100 - (balance(new Chess(fen), us) + smallest.net);
+    const gap = score.cp / 100 - (balance(start, us) + smallest.net);
     if (smallest.net > 0 ? gap < -1.5 : gap > 1.5) return none;
   }
   return { ...smallest, sans: full.sans };
@@ -171,8 +173,8 @@ export function settledLine(fen, line, us, score) {
  * Plays a line and reports what each side captured. An exchange still running when
  * the line stops is finished first, so the count is never taken mid-trade.
  */
-export function playLine(fen, line, us, maxPlies = 8) {
-  const chess = new Chess(fen);
+export function playLine(start, line, us, maxPlies = 8) {
+  const chess = copy(start);
   const sans = [];
   const won = [];
   const lost = [];
@@ -201,8 +203,8 @@ export function playLine(fen, line, us, maxPlies = 8) {
  * The start of an engine line for showing to people: about `max` moves, but never
  * ending in the middle of a trade. Returns [{san, fen, from, to}].
  */
-export function shownLine(fen, line, max) {
-  const chess = new Chess(fen);
+export function shownLine(start, line, max) {
+  const chess = copy(start);
   const shown = [];   // open = this move can still be taken back at a profit
   for (const uci of line) {
     if (shown.length >= max && !shown.at(-1).open) break;

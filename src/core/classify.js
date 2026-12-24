@@ -1,4 +1,5 @@
 // Turns numbers and board facts into a move label.
+import { KingOfTheHill, wonBy } from './boards.js';
 import { VALUE, alreadyHanging, capturable, pieces } from './tactics.js';
 
 export const LABELS = {
@@ -34,17 +35,20 @@ const WORSE = 40;             // ...and below this with any other move
  * The piece a move newly offers, worth clearly more than what it captured; null if none.
  * Leaving a piece under attack counts too, unless the player was in check: then there was
  * no choice, and a piece that was already hanging is not a sacrifice.
+ * score = result of the move for the player who made it.
  */
-export function sacrificed(before, after, move) {
+export function sacrificed(before, after, move, score) {
   const old = new Set(before.inCheck() ? alreadyHanging(before).map(t => t.square) : []);
   const offered = capturable(after).filter(t => t.type !== 'p' && (t.square === move.to || !old.has(t.square)));
   if (!offered.length) return null;
+  // In King of the Hill, a king that ignores a hanging piece because it wins the race gives that piece up.
+  const race = before instanceof KingOfTheHill && move.piece === 'k' && score.mate > 0;
   const taken = move.captured ? VALUE[move.captured] : 0;
   // Compare the pieces themselves: a knight for a pawn is a sacrifice even if another pawn comes back.
   if (move.captured === 'p' && pieces(after).filter(p => p.type !== 'p' && p.type !== 'k').length <= FEW_PIECES) return null;
   return offered.find(t => VALUE[t.type] - taken >= 2 && t.gain > taken && t.gain >= 2
     // A quiet move that merely leaves another piece under attack is not an offer.
-    && (t.square === move.to || move.captured)) || null;
+    && (t.square === move.to || move.captured || race)) || null;
 }
 
 /**
@@ -55,7 +59,7 @@ export function sacrificed(before, after, move) {
  *   'saves'    - the one move that keeps a clear advantage
  */
 export function greatReason(m) {
-  if (!m.isBest || m.secondWin === null || m.winAfter < STILL_FINE || m.after.isCheckmate()) return null;
+  if (!m.isBest || m.secondWin === null || m.winAfter < STILL_FINE || wonBy(m.after)) return null;
   // Taking back is obvious, however bad the alternatives are.
   if (m.move.captured && m.previous?.captured && m.previous.to === m.move.to) return null;
   // So is moving an attacked piece to safety.
@@ -80,8 +84,8 @@ export function classify(m) {
 
   if (m.isBest || m.loss <= NEARLY_BEST) {
     const plainAlternative = m.secondWin ?? 0;
-    if (!m.after.isCheckmate() && !m.move.promotion && (m.winBefore < ALREADY_WON || m.score.mate > 0) && m.winAfter >= NOT_LOSING && plainAlternative < ALREADY_WINNING
-      && sacrificed(m.before, m.after, m.move)) return 'brilliant';
+    if (!wonBy(m.after) && !m.move.promotion && (m.winBefore < ALREADY_WON || m.score.mate > 0) && m.winAfter >= NOT_LOSING && plainAlternative < ALREADY_WINNING
+      && sacrificed(m.before, m.after, m.move, m.score)) return 'brilliant';
 
     if (greatReason(m)) return 'great';
   }

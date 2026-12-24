@@ -2,11 +2,11 @@
 // A sentence is produced only when the board confirms it.
 import {
   NAME, VALUE, cancelTrades, capturable, centreDistance, doubledPawns, exchange, fileState, isEndgame,
-  isOutpost, isPassedPawn, kingShelter, motifs, other, ownRank, passTurn, pieces, settledLine, shownLine, uciMove,
+  isOutpost, isPassedPawn, kingShelter, motifs, other, ownRank, passTurn, pieces, settledLine, shownLine, uciMove, uciOf,
 } from './tactics.js';
 import { greatReason } from './classify.js';
 import { formatScore, negate } from './score.js';
-import { Chess } from '../vendor/chess.js';
+import { Chess960, KingOfTheHill, ThreeCheck, copy, wonBy } from './boards.js';
 
 export const SIDE = { w: 'White', b: 'Black' };
 const poss = c => `${SIDE[c]}'s`;
@@ -38,26 +38,52 @@ function motifText(f, them) {
     : `uncovers an attack from the ${piece(f.slider)} on the ${piece(f.target)}`;
 }
 
+const WINS = {
+  Checkmate: 'delivers checkmate',
+  'Third check': 'gives the third check and wins the game',
+  'King in the center': 'brings the king to the center and wins the game',
+};
+/** What a mate score promises: some variants have other ways to win. */
+const goal = chess => (chess.variantWin ? 'a win' : 'checkmate');
+const forced = chess => (chess.variantWin ? 'forced win' : 'forced checkmate');
+
+/** The variant's own reason why a move is strong, before any other; null when there is none. */
+function variantStrength(before, after, us) {
+  if (before instanceof ThreeCheck && after.checksLeft(us) === 1 && before.checksLeft(us) === 2) {
+    return 'gives the second check, so one more check wins the game';
+  }
+  const next = before.variantWin ? passTurn(after) : null;
+  const winning = next?.moves({ verbose: true }).find(m => {
+    next.move(uciMove(uciOf(m)));
+    const won = next.variantWin();
+    next.undo();
+    return won;
+  });
+  return winning ? `threatens to win at once with ${winning.san}` : null;
+}
+
 /**
  * Why a move is strong, as a phrase that follows the move's name ("forks ...").
- * line = the engine's line starting with this move; score = result for the
- * mover; a mate score counts this move too.
+ * before = the board it is played on; line = the engine's line starting with this
+ * move; score = result for the mover; a mate score counts this move too.
  */
-export function strengths(fen, uci, line, score, previous) {
-  const before = new Chess(fen);
-  const after = new Chess(fen);
+export function strengths(before, uci, line, score, previous) {
+  const after = copy(before);
   const move = after.move(uciMove(uci));
   const us = move.color;
   const them = other(us);
 
-  if (after.isCheckmate()) return 'delivers checkmate';
-  if (score.mate > 0) return `forces checkmate in ${score.mate}`;
+  const win = wonBy(after);
+  if (win) return WINS[win];
+  if (score.mate > 0) return `forces ${goal(before)} in ${score.mate}`;
   if (after.isStalemate()) return 'forces a draw by stalemate';
   if (move.promotion) return `promotes to a ${NAME[move.promotion]}`;
 
-  const outcome = settledLine(fen, line, us, score);
+  const outcome = settledLine(before, line, us, score);
   const profit = gains(outcome);
   const backAfter = exchange(after, move.to);
+  const special = variantStrength(before, after, us);
+  if (special) return special + (profit ? `, winning ${profit}` : '');
 
   if (move.captured && previous?.captured && previous.to === move.to) {
     return `recaptures the ${NAME[move.captured]} on ${move.to}`;
@@ -105,6 +131,7 @@ export function strengths(fen, uci, line, score, previous) {
     const threat = capturable(next).find(t => t.gain >= 2 && !already.has(t.square));
     if (threat) return `threatens to win the ${piece(threat)}`;
   }
+  if (before instanceof ThreeCheck && after.inCheck()) return 'gives the first of three checks';
   return positional(before, after, move) || (after.inCheck() ? 'gives check and forces a reply' : null);
 }
 
@@ -121,7 +148,8 @@ function positional(before, after, move) {
   }
   if (type === 'n' && isOutpost(after, to, us)) return `plants the knight on ${to}, where no pawn can chase it away`;
   const home = us === 'w' ? ['b1', 'g1', 'c1', 'f1'] : ['b8', 'g8', 'c8', 'f8'];
-  if ((type === 'n' || type === 'b') && before.moveNumber() <= 20 && home.includes(from) && ownRank(to, us) > 1) {
+  const fromHome = before instanceof Chess960 ? ownRank(from, us) === 1 : home.includes(from);
+  if ((type === 'n' || type === 'b') && before.moveNumber() <= 20 && fromHome && ownRank(to, us) > 1) {
     return `develops the ${NAME[type]}`;
   }
   if (type === 'r') {
@@ -132,12 +160,16 @@ function positional(before, after, move) {
       if (state === 'half') return `puts the rook on the half-open ${to[0]}-file`;
     }
   }
+  if (type === 'k' && before instanceof KingOfTheHill && isEndgame(after) && centreDistance(to) < centreDistance(from)) {
+    return 'brings the king closer to the center, where it would win the game';
+  }
   if (type === 'k' && isEndgame(after) && centreDistance(to) < centreDistance(from)) {
     return 'brings the king toward the center, where it is strong in the endgame';
   }
   return null;
 }
 
+const playedOn = (chess, move) => { const next = copy(chess); next.move(uciMove(uciOf(move))); return next; };
 const flaw = (cause, text) => (text ? { cause, text } : null);
 
 /**
@@ -151,22 +183,29 @@ export function weaknesses(m) {
   const { before, after } = m;
 
   if (score.mate < 0 && !(bestScore.mate < 0)) {
-    return flaw('reply', `allows a forced checkmate in ${-score.mate}${reply ? `, starting with ${reply.san}` : ''}`);
+    const square = openedCenter(before, after, afterLine, them);
+    if (square && square !== move.to) return flaw('loose', `stops guarding ${square}, so ${poss(them)} king can walk in and win`);
+    const win = reply && playedOn(after, reply).variantWin?.();
+    if (win) return flaw('reply', `allows ${reply.san}, which ${WINS[win]}`);
+    return flaw('reply', `allows a ${forced(before)} in ${-score.mate}${reply ? `, starting with ${reply.san}` : ''}`);
   }
   if (bestScore.mate > 0 && !(score.mate > 0)) {
-    return flaw('chance', `lets a forced checkmate in ${bestScore.mate} slip away`);
+    return flaw('chance', `lets a ${forced(before)} in ${bestScore.mate} slip away`);
   }
 
-  const played = settledLine(m.fenBefore, [m.uci, ...afterLine], us, score);
-  const ideal = settledLine(m.fenBefore, bestLine, us, bestScore);
+  const danger = reply && !(bestScore.mate < 0) ? variantStrength(after, playedOn(after, reply), them) : null;
+  if (danger) return flaw('reply', `allows ${reply.san}, which ${danger}`);
+
+  const played = settledLine(m.before, [m.uci, ...afterLine], us, score);
+  const ideal = settledLine(m.before, bestLine, us, bestScore);
   const costs = played.net < 0 && played.net - ideal.net <= -1;
 
   if (reply && costs) {
     const hit = capturable(after).find(t => t.square === reply.to);
     if (hit) return flaw('loose', hangingText(m, hit, them));
-    const why = strengths(m.fenAfter, reply.from + reply.to + (reply.promotion || ''), afterLine, negate(score), move);
+    const why = strengths(m.after, uciOf(reply), afterLine, negate(score), move);
     if (why) {
-      const proof = why.endsWith('by force') ? shownLine(m.fenAfter, afterLine, 5) : [];
+      const proof = why.endsWith('by force') ? shownLine(m.after, afterLine, 5) : [];
       return flaw('reply', `allows ${reply.san}, which ${why}${proof.length > 2 ? `: ${proof.map(x => x.san).join(' ')}` : ''}`);
     }
     const { up, down } = cancelTrades(played.lost, played.won);
@@ -182,11 +221,24 @@ export function weaknesses(m) {
   return flaw('safety', positionalWeakness(before, after, move));
 }
 
+/** King of the Hill: the center square a move stopped guarding, if the opponent's king then wins there. */
+function openedCenter(before, after, line, them) {
+  if (!(before instanceof KingOfTheHill)) return null;
+  const chess = copy(after);
+  for (const uci of line) {
+    try { chess.move(uciMove(uci)); } catch { return null; }
+    if (chess.variantWin()) break;
+  }
+  const square = chess.kingSquare(them);
+  const guarded = board => board.attackers(square, other(them)).length > 0;
+  return chess.variantWin() && chess.turn() !== them && guarded(before) && !guarded(after) ? square : null;
+}
+
 /** No clear flaw on the board: say what the opponent gets to do about it. */
 function quietFlaw(m, swing) {
   const { reply, move } = m;
   if (!reply) return `gives ground: ${swing}`;
-  const answer = strengths(m.fenAfter, reply.from + reply.to + (reply.promotion || ''), m.afterLine, negate(m.score), move);
+  const answer = strengths(m.after, uciOf(reply), m.afterLine, negate(m.score), move);
   return answer
     ? `lets ${SIDE[other(move.color)]} answer with ${reply.san}, which ${answer} (${swing})`
     : `loses no material right away, but ${reply.san} is a good answer and ${swing}`;
@@ -251,19 +303,21 @@ export function explain(m) {
   if (m.label === 'forced') return `${san} was the only legal move.`;
 
   const played = m.score.mate > 0 ? { mate: m.score.mate + 1 } : m.score;
-  const why = () => strengths(m.fenBefore, m.uci, [m.uci, ...m.afterLine], played, m.previous);
+  const why = () => strengths(m.before, m.uci, [m.uci, ...m.afterLine], played, m.previous);
   if (m.label === 'brilliant') {
-    const purpose = strengths(m.fenBefore, m.uci, [m.uci, ...m.afterLine], played, null);
+    const purpose = strengths(m.before, m.uci, [m.uci, ...m.afterLine], played, null);
+    const offered = m.sacrifice.square === m.move.to || m.move.captured;
+    const gives = offered ? `offers the ${piece(m.sacrifice)}` : `leaves the ${piece(m.sacrifice)} to be taken`;
     if (m.winAfter < 50) {
-      return `${san} offers the ${piece(m.sacrifice)}, and it keeps ${SIDE[m.move.color]} in the game: safer moves are not clearly better.`;
+      return `${san} ${gives}, and it keeps ${SIDE[m.move.color]} in the game: safer moves are not clearly better.`;
     }
-    const offer = `${san} offers the ${piece(m.sacrifice)}, and it works`;
+    const offer = `${san} ${gives}, and it works`;
     return purpose && !m.move.captured ? `${offer}: the move ${purpose}.` : `${offer}: the resulting position is worth more than the material.`;
   }
 
   const swing = `the evaluation goes from ${formatScore(m.whiteBefore)} to ${formatScore(m.whiteAfter)}`;
-  const bestWhy = () => strengths(m.fenBefore, m.bestUci, m.bestLine, m.bestScore, m.previous);
-  const bestLine = shownLine(m.fenBefore, m.bestLine, 4).map(x => x.san).join(' ');
+  const bestWhy = () => strengths(m.before, m.bestUci, m.bestLine, m.bestScore, m.previous);
+  const bestLine = shownLine(m.before, m.bestLine, 4).map(x => x.san).join(' ');
 
   if (WEAK.has(m.label)) {
     const slip = m.label === 'miss' ? `${SIDE[other(m.move.color)]} had just slipped up. ` : '';

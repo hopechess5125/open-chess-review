@@ -1,4 +1,4 @@
-// Talks UCI to a set of Stockfish workers. No network, no server.
+// Talks UCI to a set of engine workers. No network, no server.
 
 /** Parses one "info" line; null when it carries no exact score. */
 export function parseInfo(line) {
@@ -8,13 +8,14 @@ export function parseInfo(line) {
 }
 
 class Engine {
-  constructor(createWorker) {
+  constructor(createWorker, options) {
     this.worker = createWorker();
     this.worker.onmessage = e => this.onLine(String(e.data));
     this.worker.onerror = e => this.job?.reject(new Error(e.message || 'The engine crashed'));
     this.send('uci');
     this.send('setoption name MultiPV value 2');
     this.send('setoption name Hash value 16');
+    for (const [name, value] of Object.entries(options)) this.send(`setoption name ${name} value ${value}`);
   }
 
   send(cmd) { this.worker.postMessage(cmd); }
@@ -44,10 +45,10 @@ class Engine {
 }
 
 /**
- * Analyses every {index, fen} job. Aborting the signal kills the workers at once.
+ * Analyses every {index, fen} job. options = extra UCI options. Aborting the signal kills the workers at once.
  * Resolves true when everything finished, false when aborted.
  */
-export async function analysePositions(jobs, { depth, workers, createWorker, onResult, signal }) {
+export async function analysePositions(jobs, { depth, workers, createWorker, options, onResult, signal }) {
   const queue = [...jobs];
   const engines = [];
   let abort;
@@ -57,7 +58,7 @@ export async function analysePositions(jobs, { depth, workers, createWorker, onR
   if (signal.aborted) return false;
   signal.addEventListener('abort', abort, { once: true });
   const run = async () => {
-    const engine = new Engine(createWorker);
+    const engine = new Engine(createWorker, options);
     engines.push(engine);
     while (queue.length && !signal.aborted) {
       const job = queue.shift();

@@ -3,6 +3,8 @@
 Free, unlimited game reviews with explanations for **finished** games on lichess.org and chess.com.
 Chrome and Firefox. No AI, no server: Stockfish runs on your own computer, and every sentence comes from fixed rules.
 
+On Lichess it also reviews **Chess960**, **Three-check** and **King of the Hill**. Other variants, and variants on Chess.com, are not supported yet.
+
 ## Install for testing
 
 **Chrome:** open `chrome://extensions`, turn on *Developer mode*, click *Load unpacked*, choose `dist/chrome`.
@@ -19,6 +21,7 @@ Keys: `←` `→` `Home` `End`, `K` for the next key moment and `F` to review fr
 - The engine starts only when no open tab holds a live game. An unclear answer counts as live.
 - If a live game appears during a review, the engine is stopped and the review is covered until that game ends.
 - Free analysis boards and studies are not supported on purpose: a live position could be pasted there.
+- Chess.com's variants pages always count as a live game, because nothing there says whether a game is over.
 - Pages with a live or unclear game get no button at all; the toolbar popup says why.
 - It cannot see games in another browser, a private window or another device.
 
@@ -29,6 +32,13 @@ Keys: `←` `→` `Home` `End`, `K` for the next key moment and `F` to review fr
 - Best to Blunder: Chess.com's published bands (2, 5, 10 and 20 percent of winning chances lost).
 - Brilliant, Great and Miss: our own approximation, checked against games with known Chess.com labels at Standard depth. Chess.com does not publish its exact rules and also adjusts
   for rating, so labels will be similar to theirs, not identical.
+
+## Variants
+
+- Chess960 uses the normal Stockfish. Three-check and King of the Hill use Fairy-Stockfish, which knows their rules.
+- Winning chances use the same formula as normal chess, as Lichess does. In real Three-check and King of the Hill games an
+  advantage is worth less than the formula says, so the labels there are on the strict side.
+- Explanations know the extra ways to win: a second or third check, and a king that can reach the center.
 
 ## What you can improve
 
@@ -43,14 +53,28 @@ Keys: `←` `→` `Home` `End`, `K` for the next key moment and `F` to review fr
 ```
 npm test         # needs Node 22+, nothing to install
 npm run build    # writes dist/chrome and dist/firefox
+npm run check-engines   # are the bundled engines the ones listed in engines/SHA256SUMS?
 ```
 
 `src/sites.js` holds everything site-specific, `src/core/` the rules, `src/review-page.js` the interface.
+
+## Where the engines come from
+
+Never trust a binary you cannot check. `npm run build` refuses to run when an engine does not match `engines/SHA256SUMS`.
+
+- **Stockfish 19** is an unchanged copy from the npm package `stockfish` 19.0.2 (`bin/stockfish-19-lite-single.*`).
+- **Fairy-Stockfish** is modified by us, so its hash matches no official release. The normal version needs memory shared
+  between threads, which Firefox does not allow in extensions. `engines/fairy-stockfish/no-threads.patch` makes it search
+  without a second thread and lets the page send it commands. It does not touch the evaluation or the search rules.
+
+To rebuild it yourself (needs Docker): `engines/fairy-stockfish/build.sh`, then `npm run check-engines`. It downloads the
+official source at a fixed commit, applies the patch and compiles with a fixed compiler, so you get exactly the same file.
 
 ## Credits and license
 
 GPL-3.0-or-later (see `LICENSE`), because it bundles:
 [Stockfish.js 19](https://github.com/nmrugg/stockfish.js) (GPL-3.0),
+[Fairy-Stockfish](https://github.com/fairy-stockfish/Fairy-Stockfish) (GPL-3.0),
 [Chessground](https://github.com/lichess-org/chessground) with the Cburnett pieces (GPL-3.0-or-later),
 [chess.js](https://github.com/jhlywa/chess.js) (BSD-2-Clause) and
 [chess-openings](https://github.com/lichess-org/chess-openings) (CC0).

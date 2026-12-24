@@ -6,6 +6,8 @@
     'noStart', 'unknownFinish', 'insufficientMaterialClaim', 'variantEnd', 'aborted',
   ]);
   const LICHESS_LIVE = new Set(['created', 'started']);
+  // The kinds of chess that can be reviewed; the names are the keys of VARIANTS in core/variants.js.
+  const LICHESS_VARIANTS = { standard: 'standard', fromPosition: 'standard', chess960: 'chess960', threeCheck: 'threeCheck', kingOfTheHill: 'kingOfTheHill' };
   // Lichess pages whose path happens to look like an 8-character game id.
   const LICHESS_PAGES = new Set(['analysis', 'training', 'practice', 'features']);
 
@@ -23,6 +25,8 @@
       if (m) return { site: 'chesscom', id: m[2], pool: m[1] || null, orientation: null };
       // A game can start here before the address changes to the game's own page.
       if (/^\/play\/(online|arena|tournament)/.test(url.pathname)) return { site: 'chesscom', playing: true };
+      // Variants are played here, and nothing on the page says whether a game is over.
+      if (/^\/(?:[a-z]{2}(?:-[A-Z]{2})?\/)?variants(?:\/|$)/.test(url.pathname)) return { site: 'chesscom', playing: true };
     }
     return null;
   }
@@ -86,9 +90,8 @@
   function readLichess(ref, d) {
     if (!d || LICHESS_LIVE.has(d.status)) return { state: d ? 'live' : 'unknown' };
     if (!LICHESS_FINISHED.has(d.status)) return { state: 'unknown', reason: 'Unrecognised game status' };
-    if (d.variant !== 'standard' && d.variant !== 'fromPosition') {
-      return { state: 'unsupported', reason: 'Only standard chess can be reviewed' };
-    }
+    const variant = Object.hasOwn(LICHESS_VARIANTS, d.variant) ? LICHESS_VARIANTS[d.variant] : null;
+    if (!variant) return { state: 'unsupported', reason: 'This variant cannot be reviewed yet' };
     const moves = (d.moves || '').split(' ').filter(Boolean);
     if (moves.length < 2) return { state: 'unsupported', reason: 'Too few moves to review' };
     const player = p => ({
@@ -101,6 +104,7 @@
       game: {
         finished: true,
         site: 'lichess',
+        variant,
         id: ref.id,
         url: `https://lichess.org/${ref.id}`,
         orientation: ref.orientation || 'white',
@@ -132,6 +136,7 @@
       game: {
         finished: true,
         site: 'chesscom',
+        variant: 'standard',
         id: ref.id,
         url: `https://www.chess.com/game/${ref.pool}/${ref.id}`,
         // The bottom player is the signed-in user when they played this game.
