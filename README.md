@@ -3,7 +3,7 @@
 Free, unlimited game reviews with explanations for **finished** games on lichess.org and chess.com.
 Chrome and Firefox. No AI, no server: Stockfish runs on your own computer, and every sentence comes from fixed rules.
 
-On Lichess it also reviews **Chess960**, **Three-check** and **King of the Hill**. Other variants, and variants on Chess.com, are not supported yet.
+On Lichess it also reviews **Chess960**, **Three-check**, **King of the Hill** and **Atomic**. Other variants, and variants on Chess.com, are not supported yet.
 
 ## Install for testing
 
@@ -35,10 +35,14 @@ Keys: `←` `→` `Home` `End`, `K` for the next key moment and `F` to review fr
 
 ## Variants
 
-- Chess960 uses the normal Stockfish. Three-check and King of the Hill use Fairy-Stockfish, which knows their rules.
+- Chess960 uses the normal Stockfish. Three-check, King of the Hill and Atomic use Fairy-Stockfish, which knows their rules.
 - Winning chances use the same formula as normal chess, as Lichess does. In real Three-check and King of the Hill games an
   advantage is worth less than the formula says, so the labels there are on the strict side.
 - Explanations know the extra ways to win: a second or third check, and a king that can reach the center.
+- Atomic has its own explanations: they count everything an explosion destroys, and never talk about recapturing or
+  protecting. A Brilliant move must give up clearly more than usual, because every capture costs the capturing piece.
+- Atomic opening moves count as Book when strong players on Lichess often play them and its analysis does not call them mistakes.
+  `scripts/atomic-book.mjs` makes that list from the Lichess database.
 
 ## What you can improve
 
@@ -78,6 +82,7 @@ GPL-3.0-or-later (see `LICENSE`), because it bundles:
 [Chessground](https://github.com/lichess-org/chessground) with the Cburnett pieces (GPL-3.0-or-later),
 [chess.js](https://github.com/jhlywa/chess.js) (BSD-2-Clause) and
 [chess-openings](https://github.com/lichess-org/chess-openings) (CC0).
+The Atomic opening list comes from the [Lichess open database](https://database.lichess.org) (CC0).
 
 Chess.com games played as a guest cannot be reviewed, because Chess.com does not share them.
 

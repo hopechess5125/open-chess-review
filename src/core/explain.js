@@ -1,12 +1,12 @@
 // Plain-English reasons from board facts and the engine's line. Templates only, no AI.
 // A sentence is produced only when the board confirms it.
 import {
-  NAME, VALUE, cancelTrades, capturable, centreDistance, doubledPawns, exchange, fileState, isEndgame,
-  isOutpost, isPassedPawn, kingShelter, motifs, other, ownRank, passTurn, pieces, settledLine, shownLine, uciMove, uciOf,
+  NAME, VALUE, cancelTrades, capturable, centreDistance, changes, doubledPawns, exchange, fileState, isEndgame,
+  isOutpost, isPassedPawn, kingShelter, kingSteps, motifs, other, ownRank, passTurn, pieces, settledLine, shownLine, swing, uciMove, uciOf,
 } from './tactics.js';
 import { greatReason } from './classify.js';
 import { formatScore, negate } from './score.js';
-import { Chess960, KingOfTheHill, ThreeCheck, copy, wonBy } from './boards.js';
+import { Atomic, Chess960, KingOfTheHill, ThreeCheck, copy, wonBy } from './boards.js';
 
 export const SIDE = { w: 'White', b: 'Black' };
 const poss = c => `${SIDE[c]}'s`;
@@ -42,6 +42,7 @@ const WINS = {
   Checkmate: 'delivers checkmate',
   'Third check': 'gives the third check and wins the game',
   'King in the center': 'brings the king to the center and wins the game',
+  'King blown up': 'blows up the king and wins the game',
 };
 /** What a mate score promises: some variants have other ways to win. */
 const goal = chess => (chess.variantWin ? 'a win' : 'checkmate');
@@ -59,7 +60,71 @@ function variantStrength(before, after, us) {
     next.undo();
     return won;
   });
-  return winning ? `threatens to win at once with ${winning.san}` : null;
+  if (!winning) return null;
+  return before instanceof Atomic ? `threatens to blow up the king with ${bare(winning.san)}` : `threatens to win at once with ${winning.san}`;
+}
+
+const bare = san => san.replace(/[+#]$/, '');
+const together = chess => { const [a, b] = pieces(chess).filter(p => p.type === 'k').map(p => p.square); return a && b && kingSteps(a, b) === 1; };
+
+/** Atomic: what a capture destroys and costs, "a queen and a pawn for a knight". */
+const blastOf = move => { const { won, lost } = changes(move); return `${describePieces(won)} for ${describePieces(lost)}`; };
+const givesUp = move => { const { won, lost } = changes(move); return `gives up ${describePieces(lost)} to blow up ${describePieces(won)}`; };
+const blastText = move => (swing(move) < 0
+  ? `${givesUp(move)}, because the resulting position is worth more than the material` : `blows up ${blastOf(move)}`);
+
+/** Atomic: the captures the side to move could make at a profit: [{san, uci, gain, move}], best first. */
+function blasts(chess) {
+  if (!chess) return [];
+  return chess.moves({ verbose: true }).filter(m => m.captured).map(m => {
+    const move = chess.move(uciMove(uciOf(m)));
+    chess.undo();
+    return { san: bare(m.san), uci: uciOf(m), gain: swing(move), move };
+  }).filter(b => b.gain >= 1).sort((a, b) => b.gain - a.gain);
+}
+const KING_LOST = VALUE.k / 2;   // a blast worth more than this destroys the king
+
+/**
+ * Atomic has its own reasons: nothing can be recaptured, protecting a piece is pointless, and
+ * a king is lost to an explosion next to it. So the reasons of normal chess are not used here.
+ */
+function atomicStrength(before, after, move, profit) {
+  if (move.exploded) return blastText(move);
+  const extra = profit ? `, winning ${profit}` : '';
+
+  const kings = together(after);
+  if (move.piece === 'k' && kings && !together(before)) return `brings the kings next to each other, where neither can be checked or blown up${extra}`;
+  const danger = blasts(passTurn(before))[0];
+  // A check only delays the threat.
+  if (danger && !after.inCheck() && !blasts(after).some(b => b.gain >= Math.min(danger.gain, KING_LOST))) {
+    if (danger.gain > KING_LOST) return `stops ${danger.san} from blowing up the king${extra}`;
+    if (danger.gain >= 2) {
+      return danger.move.exploded.some(p => p.square === move.from)
+        ? `moves the ${NAME[move.piece]} out of reach of ${danger.san}${extra}`
+        : `stops ${danger.san} from blowing up ${describePieces(changes(danger.move).won)}${extra}`;
+    }
+  }
+  if (profit) return `wins ${profit} by force`;
+  if (before.inCheck()) return move.piece === 'k' ? 'steps out of check' : 'stops the check';
+  const next = passTurn(after);
+  const mating = next?.moves().find(s => s.endsWith('#'));
+  if (mating) return `threatens checkmate with ${mating}`;
+  const threat = blasts(next)[0];
+  if (threat?.gain >= 2 && !blasts(before).some(b => b.gain >= threat.gain)) {
+    return `threatens to blow up ${blastOf(threat.move)} with ${threat.san}`;
+  }
+  return positional(before, after, move) || (after.inCheck() ? 'gives check and forces a reply' : null);
+}
+
+/** Atomic: why the opponent's capture became possible. */
+function atomicFlaw({ before, move, reply }) {
+  if (!reply.exploded || swing(reply) < 1) return null;
+  const same = blasts(passTurn(before)).find(b => b.uci === uciOf(reply));
+  if (same && same.gain >= swing(reply)) return `ignores the threat of ${bare(reply.san)}, which ${blastText(reply)}`;
+  if (reply.exploded.some(p => p.square === move.to && p.color === move.color) && reply.to !== move.to) {
+    return `puts the ${NAME[move.promotion ?? move.piece]} next to ${reply.to}, inside the explosion: ${bare(reply.san)} ${blastText(reply)}`;
+  }
+  return null;
 }
 
 /**
@@ -77,13 +142,14 @@ export function strengths(before, uci, line, score, previous) {
   if (win) return WINS[win];
   if (score.mate > 0) return `forces ${goal(before)} in ${score.mate}`;
   if (after.isStalemate()) return 'forces a draw by stalemate';
-  if (move.promotion) return `promotes to a ${NAME[move.promotion]}`;
+  if (move.promotion && !move.exploded) return `promotes to a ${NAME[move.promotion]}`;
 
   const outcome = settledLine(before, line, us, score);
   const profit = gains(outcome);
   const backAfter = exchange(after, move.to);
   const special = variantStrength(before, after, us);
   if (special) return special + (profit ? `, winning ${profit}` : '');
+  if (before instanceof Atomic) return atomicStrength(before, after, move, profit);
 
   if (move.captured && previous?.captured && previous.to === move.to) {
     return `recaptures the ${NAME[move.captured]} on ${move.to}`;
@@ -137,6 +203,7 @@ export function strengths(before, uci, line, score, previous) {
 
 function positional(before, after, move) {
   const { color: us, piece: type, from, to, flags } = move;
+  const atomic = before instanceof Atomic;
   const early = before.moveNumber() <= 12;
   if (/[kq]/.test(flags)) return 'castles, tucking the king away and bringing the rook into play';
   if (type === 'p') {
@@ -153,7 +220,7 @@ function positional(before, after, move) {
     return `develops the ${NAME[type]}`;
   }
   if (type === 'r') {
-    if (ownRank(to, us) === 7 && ownRank(from, us) !== 7) return 'puts the rook on the seventh rank, where it attacks pawns from the side';
+    if (!atomic && ownRank(to, us) === 7 && ownRank(from, us) !== 7) return 'puts the rook on the seventh rank, where it attacks pawns from the side';
     if (from[0] !== to[0]) {
       const state = fileState(after, to, us);
       if (state === 'open') return `puts the rook on the open ${to[0]}-file`;
@@ -163,7 +230,7 @@ function positional(before, after, move) {
   if (type === 'k' && before instanceof KingOfTheHill && isEndgame(after) && centreDistance(to) < centreDistance(from)) {
     return 'brings the king closer to the center, where it would win the game';
   }
-  if (type === 'k' && isEndgame(after) && centreDistance(to) < centreDistance(from)) {
+  if (type === 'k' && !atomic && isEndgame(after) && centreDistance(to) < centreDistance(from)) {
     return 'brings the king toward the center, where it is strong in the endgame';
   }
   return null;
@@ -201,7 +268,9 @@ export function weaknesses(m) {
   const costs = played.net < 0 && played.net - ideal.net <= -1;
 
   if (reply && costs) {
-    const hit = capturable(after).find(t => t.square === reply.to);
+    const blast = before instanceof Atomic ? atomicFlaw(m) : null;
+    if (blast) return flaw('reply', blast);
+    const hit = !(before instanceof Atomic) && capturable(after).find(t => t.square === reply.to);
     if (hit) return flaw('loose', hangingText(m, hit, them));
     const why = strengths(m.after, uciOf(reply), afterLine, negate(score), move);
     if (why) {
@@ -281,6 +350,8 @@ function positionalWeakness(before, after, move) {
     const p = after.get(home);
     return move.to === front && p?.type === 'p' && p.color === us;
   })) return 'blocks a central pawn and slows down development';
+  // Pieces that jump out early to threaten the king are normal in Atomic.
+  if (before instanceof Atomic) return null;
   if (early && move.piece === 'q' && !move.captured && ownRank(move.from, us) === 1 && before.moveNumber() <= 6) {
     return 'brings the queen out early, where it can be chased around';
   }
@@ -307,7 +378,7 @@ export function explain(m) {
   if (m.label === 'brilliant') {
     const purpose = strengths(m.before, m.uci, [m.uci, ...m.afterLine], played, null);
     const offered = m.sacrifice.square === m.move.to || m.move.captured;
-    const gives = offered ? `offers the ${piece(m.sacrifice)}` : `leaves the ${piece(m.sacrifice)} to be taken`;
+    const gives = m.move.exploded ? givesUp(m.move) : offered ? `offers the ${piece(m.sacrifice)}` : `leaves the ${piece(m.sacrifice)} to be taken`;
     if (m.winAfter < 50) {
       return `${san} ${gives}, and it keeps ${SIDE[m.move.color]} in the game: safer moves are not clearly better.`;
     }

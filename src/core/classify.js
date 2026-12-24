@@ -1,6 +1,6 @@
 // Turns numbers and board facts into a move label.
-import { KingOfTheHill, wonBy } from './boards.js';
-import { VALUE, alreadyHanging, capturable, pieces } from './tactics.js';
+import { Atomic, KingOfTheHill, wonBy } from './boards.js';
+import { VALUE, alreadyHanging, capturable, pieces, swing } from './tactics.js';
 
 export const LABELS = {
   brilliant: { name: 'Brilliant', symbol: '!!', color: '#1fb5a8' },
@@ -28,6 +28,7 @@ const ALREADY_WINNING = 90;   // no Brilliant when an ordinary move also wins
 const STILL_FINE = 40;        // a Miss throws away a chance but does not lose
 const BLUNDERED = 15;         // the opponent's last move lost at least this much
 const PUNISHING_GAP = 5;      // the best answer to a blunder beats the next move by this much
+const ATOMIC_COST = 4;        // in Atomic every capture costs a piece, and a knight or bishop for a pawn is routine
 const CLEARLY_BETTER = 60;    // the only winning move: at least this good after it...
 const WORSE = 40;             // ...and below this with any other move
 
@@ -38,6 +39,10 @@ const WORSE = 40;             // ...and below this with any other move
  * score = result of the move for the player who made it.
  */
 export function sacrificed(before, after, move, score) {
+  if (before instanceof Atomic) {
+    const cost = move.exploded ? -swing(move) : capturable(after).find(t => t.square === move.to)?.gain ?? 0;
+    return cost >= ATOMIC_COST ? { type: move.piece, square: move.to } : null;
+  }
   const old = new Set(before.inCheck() ? alreadyHanging(before).map(t => t.square) : []);
   const offered = capturable(after).filter(t => t.type !== 'p' && (t.square === move.to || !old.has(t.square)));
   if (!offered.length) return null;

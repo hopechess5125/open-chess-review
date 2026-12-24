@@ -34,6 +34,18 @@ export function alreadyHanging(chess) {
   return capturable(copy(chess, f.join(' ')));
 }
 
+/** What a move takes off the board for the side playing it: {won, lost}, as piece types. */
+export function changes(m) {
+  if (m.exploded) {
+    const of = mine => m.exploded.filter(p => (p.color === m.color) === mine).map(p => p.type);
+    return { won: of(false), lost: of(true) };
+  }
+  return { won: [m.captured, m.promotion].filter(Boolean), lost: m.promotion ? ['p'] : [] };
+}
+const total = types => types.reduce((s, t) => s + VALUE[t], 0);
+/** Points a move nets at once, before any reply. */
+export const swing = m => total(changes(m).won) - total(changes(m).lost);
+
 /** Plays the least valuable legal capture on a square; null (and no change) when there is none. */
 function captureCheaply(chess, sq) {
   const us = chess.turn();
@@ -52,8 +64,7 @@ function captureCheaply(chess, sq) {
 export function exchange(chess, sq) {
   const m = captureCheaply(chess, sq);
   if (!m) return 0;
-  const gain = VALUE[m.captured] + (m.promotion ? VALUE[m.promotion] - 1 : 0);
-  const net = gain - exchange(chess, sq);
+  const net = swing(m) - exchange(chess, sq);
   chess.undo();
   return Math.max(0, net);
 }
@@ -180,10 +191,11 @@ export function playLine(start, line, us, maxPlies = 8) {
   const lost = [];
   let last = null;
   const push = m => {
-    const list = m.color === us ? won : lost;
-    const opposite = m.color === us ? lost : won;
-    if (m.captured) list.push(m.captured);
-    if (m.promotion) { list.push(m.promotion); opposite.push('p'); }
+    const [ours, theirs] = m.color === us ? [won, lost] : [lost, won];
+    const { won: gained, lost: given } = changes(m);
+    // A king only disappears when the game is over; that is not material.
+    ours.push(...gained.filter(t => t !== 'k'));
+    theirs.push(...given.filter(t => t !== 'k'));
     last = m;
   };
   for (const uci of line.slice(0, maxPlies)) {
@@ -195,8 +207,7 @@ export function playLine(start, line, us, maxPlies = 8) {
   while (last?.captured && exchange(chess, last.to) > 0) {
     push(captureCheaply(chess, last.to));
   }
-  const sum = xs => xs.reduce((s, t) => s + VALUE[t], 0);
-  return { net: sum(won) - sum(lost), won, lost, sans, mate: chess.isCheckmate() };
+  return { net: total(won) - total(lost), won, lost, sans, mate: chess.isCheckmate() };
 }
 
 /**
@@ -268,6 +279,8 @@ export const nonPawnMaterial = chess =>
   pieces(chess).filter(p => p.type !== 'p' && p.type !== 'k').reduce((s, p) => s + VALUE[p.type], 0);
 
 export const isEndgame = chess => nonPawnMaterial(chess) <= 26;
+
+export const kingSteps = (a, b) => Math.max(Math.abs(file(a) - file(b)), Math.abs(rank(a) - rank(b)));
 
 export const centreDistance = sq => Math.max(Math.abs(file(sq) - 3.5), Math.abs(rank(sq) - 3.5));
 

@@ -483,8 +483,7 @@ async function start() {
   }
   variant = variantOf(game);
   played = replay(game);
-  // Opening names belong to the normal starting position and rules.
-  openings = game.variant === 'standard' ? await (await fetch('data/openings.json')).json() : {};
+  openings = variant.book ? await (await fetch(variant.book)).json() : {};
   depth = (await chrome.storage.local.get('depth')).depth || depth;
   orientation = game.orientation;
   document.title = `${game.white.name} vs ${game.black.name} · Game review`;

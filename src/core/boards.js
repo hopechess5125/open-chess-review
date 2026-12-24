@@ -9,13 +9,14 @@ const QUEENSIDE = 64;
 const SIDES = [[KINGSIDE, 'k'], [QUEENSIDE, 'q']];
 const index = sq => (8 - sq[1]) * 16 + 'abcdefgh'.indexOf(sq[0]);
 const nameOf = i => 'abcdefgh'[i & 7] + (8 - (i >> 4));
+const around = i => [-17, -16, -15, -1, 1, 15, 16, 17].map(step => i + step).filter(j => !(j & 0x88));
 const homeRow = color => (color === 'w' ? 112 : 0);
 
 /** The same position on a board of the same kind; fen = another position for that kind of board. */
 export const copy = (chess, fen = chess.fen()) => new chess.constructor(fen, { skipValidation: true });
 
 /** How the last move won the game, or null when the game goes on or is drawn. */
-export const wonBy = chess => (chess.isCheckmate() ? 'Checkmate' : chess.variantWin?.() ?? null);
+export const wonBy = chess => chess.variantWin?.() ?? (chess.isCheckmate() ? 'Checkmate' : null);
 
 /** The first king to reach d4, e4, d5 or e5 wins. */
 export class KingOfTheHill extends Chess {
@@ -64,6 +65,74 @@ export class ThreeCheck extends Chess {
 
   _undoMove() {
     if (this._oldChecks.length) this._checksLeft = this._oldChecks.pop();
+    return super._undoMove();
+  }
+}
+
+/**
+ * Every capture explodes: the capturing piece, the captured one and all pieces next to them
+ * disappear, except pawns. Losing the king that way loses the game. Moves that explode carry
+ * `exploded`: [{type, color, square}], everything that disappeared.
+ */
+export class Atomic extends Chess {
+  load(fen, options) {
+    this._blasts = [];
+    super.load(fen, options);
+  }
+
+  variantWin() { return Math.min(this._kings.w, this._kings.b) < 0 ? 'King blown up' : null; }
+
+  /** Neither side can still win, by Lichess' rules. */
+  isInsufficientMaterial() {
+    const rest = this.board().flat().filter(p => p && p.type !== 'k');
+    const [white, black] = ['w', 'b'].map(c => rest.filter(p => p.color === c));
+    if (white.length && black.length) {
+      // Only bishops that can never meet.
+      return rest.every(p => p.type === 'b')
+        && !white.some(w => black.some(b => this.squareColor(w.square) === this.squareColor(b.square)));
+    }
+    if (rest.some(p => p.type === 'q' || p.type === 'p')) return false;
+    return rest.length < 2 || (rest.length === 2 && rest.every(p => p.type === 'n'));
+  }
+
+  move(move, options) {
+    const made = super.move(move, options);
+    const blast = this._blasts.at(-1);
+    // A pawn that captures and promotes at once is still only a pawn lost.
+    if (blast) made.exploded = blast.map(([i, { type, color }]) => ({ type: nameOf(i) === made.to ? made.piece : type, color, square: nameOf(i) }));
+    if (blast) made.exploded.push({ type: made.captured, color: this._turn, square: made.to });
+    return made;
+  }
+
+  _moves(options) { return this.variantWin() ? [] : super._moves(options); }
+
+  /** A king cannot capture, so it attacks nothing, and next to it the other king is safe. */
+  _attacked(color, square, verbose) {
+    if (verbose) return super._attacked(color, square, true).filter(sq => index(sq) !== this._kings[color]);
+    return !around(square).includes(this._kings[color]) && super._attacked(color, square);
+  }
+
+  /** Decides what is legal: a move may ignore a check when it blows up the other king, but never its own. */
+  _isKingAttacked(color) {
+    if (this._kings[color] < 0) return true;
+    return this._kings[color === 'w' ? 'b' : 'w'] >= 0 && super._isKingAttacked(color);
+  }
+
+  _makeMove(move) {
+    super._makeMove(move);
+    if (!move.captured) { this._blasts.push(null); return; }
+    const gone = [move.to, ...around(move.to).filter(i => this._board[i] && this._board[i].type !== 'p')];
+    this._blasts.push(gone.map(i => [i, this._board[i]]));
+    for (const i of gone) {
+      const { type, color } = this._board[i];
+      if (type === 'k') this._kings[color] = -1;
+      this._clear(i);
+    }
+    this._updateCastlingRights();
+  }
+
+  _undoMove() {
+    for (const [i, piece] of this._blasts.pop() ?? []) this._set(i, piece);
     return super._undoMove();
   }
 }
