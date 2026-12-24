@@ -143,6 +143,33 @@ export class Atomic extends Chess {
   }
 }
 
+const HORDE_START = 'rnbqkbnr/pppppppp/8/1PP2PP1/PPPPPPPP/PPPPPPPP/PPPPPPPP/PPPPPPPP w kq - 0 1';
+
+/**
+ * Horde: White has 36 pawns and no king, and loses when every piece is gone. White's pawns on
+ * the first rank may also move two squares.
+ */
+export class Horde extends Chess {
+  constructor(fen = HORDE_START, options) { super(fen, options); }
+
+  load(fen, options) { super.load(fen, { ...options, skipValidation: true }); }   // no white king
+
+  variantWin() { return this.board().flat().some(p => p?.color === 'w') ? null : 'Horde destroyed'; }
+
+  isInsufficientMaterial() { return false; }
+
+  _moves(options = {}) {
+    const moves = super._moves(options);
+    const { piece = 'p', square } = options;
+    if (this._turn !== 'w' || piece !== 'p') return moves;
+    for (let from = index('a1'); from <= index('h1'); from++) {
+      const free = this._board[from]?.type === 'p' && !this._board[from - 16] && !this._board[from - 32];
+      if (free && (!square || from === index(square))) moves.push({ color: 'w', from, to: from - 32, piece: 'p', flags: NORMAL });
+    }
+    return moves;
+  }
+}
+
 /**
  * Antichess: whoever has no move left wins, usually by losing every piece. Captures are
  * compulsory, a king is an ordinary piece (so there can be several) and there is no castling.

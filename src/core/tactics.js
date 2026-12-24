@@ -1,5 +1,5 @@
 // Board facts used by the labels and the explanations. Pure rules, no engine.
-import { copy } from './boards.js';
+import { Horde, copy } from './boards.js';
 
 export const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 export const NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
@@ -178,7 +178,8 @@ export function settledLine(start, line, us, score) {
   if (!full) return none;
   const smallest = results.reduce((a, b) => (Math.abs(b.net) < Math.abs(a.net) ? b : a));
   if (!smallest.net || !results.every(r => Math.sign(r.net) === Math.sign(smallest.net))) return none;
-  if (score.cp !== undefined) {
+  // In Horde the evaluation says little about the count: 36 pawns against an army.
+  if (score.cp !== undefined && !(start instanceof Horde)) {
     const gap = score.cp / 100 - (balance(start, us) + smallest.net);
     if (smallest.net > 0 ? gap < -1.5 : gap > 1.5) return none;
   }
@@ -279,6 +280,13 @@ export function isOutpost(chess, sq, color) {
   return !pieces(chess).some(p => p.type === 'p' && p.color !== color
     && Math.abs(file(p.square) - file(sq)) === 1 && ownRank(p.square, color) > r);
 }
+
+/** Horde: a square on White's side of the board that no white pawn can ever attack, even by capturing its way over. */
+export const behindPawns = (chess, sq) => rank(sq) <= 3 && !pieces(chess).some(p => {
+  const up = rank(sq) - rank(p.square);
+  const across = Math.abs(file(sq) - file(p.square));
+  return p.type === 'p' && p.color === 'w' && across <= up && (across > 0 || up > 1);
+});
 
 export const nonPawnMaterial = chess =>
   pieces(chess).filter(p => p.type !== 'p' && p.type !== 'k').reduce((s, p) => s + VALUE[p.type], 0);

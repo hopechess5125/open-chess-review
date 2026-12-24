@@ -1,12 +1,12 @@
 // Plain-English reasons from board facts and the engine's line. Templates only, no AI.
 // A sentence is produced only when the board confirms it.
 import {
-  NAME, VALUE, cancelTrades, capturable, centreDistance, changes, doubledPawns, exchange, fileState, isEndgame,
+  NAME, VALUE, behindPawns, cancelTrades, capturable, centreDistance, changes, doubledPawns, exchange, fileState, isEndgame,
   isOutpost, isPassedPawn, kingOf, kingShelter, kingSteps, motifs, other, ownRank, passTurn, pieces, settledLine, shownLine, swing, uciMove, uciOf,
 } from './tactics.js';
 import { greatReason } from './classify.js';
 import { formatScore, negate } from './score.js';
-import { Antichess, Atomic, Chess960, Crazyhouse, KingOfTheHill, ThreeCheck, copy, lostBy, wonBy } from './boards.js';
+import { Antichess, Atomic, Chess960, Crazyhouse, Horde, KingOfTheHill, ThreeCheck, copy, lostBy, wonBy } from './boards.js';
 
 export const SIDE = { w: 'White', b: 'Black' };
 const poss = c => `${SIDE[c]}'s`;
@@ -42,6 +42,7 @@ const WINS = {
   Checkmate: 'delivers checkmate',
   'Third check': 'gives the third check and wins the game',
   'King in the center': 'brings the king to the center and wins the game',
+  'Horde destroyed': 'takes the last white piece and wins the game',
   'King blown up': 'blows up the king and wins the game',
 };
 /** What a mate score promises: some variants have other ways to win. */
@@ -171,6 +172,36 @@ function antichessFlaw({ before, after, move, reply, afterLine, bestUci, score, 
   return null;
 }
 
+/** Horde: the white pawns that nothing protects. */
+const alone = chess => pieces(chess).filter(p => p.type === 'p' && p.color === 'w' && !chess.attackers(p.square, 'w').length).map(p => p.square);
+
+/** Horde: White has only pawns, and Black wants to get behind them. */
+function hordeStrength(before, after, { color, piece: type, from, to }) {
+  if (color === 'w') {
+    const now = new Set(alone(after));
+    const helped = alone(before).find(sq => sq !== from && after.get(sq)?.color === 'w' && !now.has(sq));
+    return helped ? `protects the pawn on ${helped}` : null;
+  }
+  if (!'pk'.includes(type) && behindPawns(after, to) && !behindPawns(before, from) && exchange(after, to) === 0) {
+    return `gets the ${NAME[type]} behind the pawns, where they can never attack it`;
+  }
+  return null;
+}
+
+/** Horde: what a white pawn move spoils. */
+function hordeWeakness(before, after, move, line) {
+  const chess = copy(after);
+  for (const uci of line.slice(0, 3)) {
+    const old = copy(chess);
+    let m;
+    try { m = chess.move(uciMove(uci)); } catch { break; }
+    if (m.color === 'b' && hordeStrength(old, chess, m)) return `lets Black's ${NAME[m.piece]} reach ${m.to}, behind the pawns`;
+  }
+  const old = new Set(alone(before));
+  const left = alone(after).find(sq => sq !== move.to && !old.has(sq) && sq[1] > '2');
+  return left ? `leaves the pawn on ${left} without protection` : null;
+}
+
 /** A checkmate the side to move could play right now, "Q@h7#"; null when there is none. */
 const mateNow = chess => chess?.moves().find(s => s.endsWith('#')) ?? null;
 
@@ -240,6 +271,10 @@ export function strengths(before, uci, line, score, previous) {
   const danger = drops && !after.inCheck() ? mateNow(passTurn(before)) : null;
   if (danger && !mateNow(after)) return `stops the checkmate ${danger}${profit ? `, winning ${profit}` : ''}`;
 
+  if (before instanceof Horde && us === 'b' && move.captured && hordeStrength(before, after, move)) {
+    return `captures the ${NAME[move.captured]} on ${move.to} and gets behind the pawns, where they can never attack the ${NAME[move.piece]}`;
+  }
+
   if (move.captured && previous?.captured && previous.to === move.to) {
     return `recaptures the ${NAME[move.captured]} on ${move.to}`;
   }
@@ -300,7 +335,10 @@ function positional(before, after, move) {
     if (kingSteps(to, kingOf(after, other(us))) <= 2) return `puts a ${NAME[type]} close to ${poss(other(us))} king`;
     return kingSteps(to, kingOf(after, us)) <= 2 ? `adds a ${NAME[type]} to the defense of the king` : null;
   }
-  const early = before.moveNumber() <= 12;
+  const horde = before instanceof Horde;
+  const early = before.moveNumber() <= 12 && !horde;
+  const special = horde ? hordeStrength(before, after, move) : null;
+  if (special) return special;
   if (/[kq]/.test(flags)) return 'castles, tucking the king away and bringing the rook into play';
   if (type === 'p') {
     // Dropped pieces can stop any pawn and chase away any knight.
@@ -327,7 +365,7 @@ function positional(before, after, move) {
   if (type === 'k' && before instanceof KingOfTheHill && isEndgame(after) && centreDistance(to) < centreDistance(from)) {
     return 'brings the king closer to the center, where it would win the game';
   }
-  if (type === 'k' && !atomic && !crazyhouse && isEndgame(after) && centreDistance(to) < centreDistance(from)) {
+  if (type === 'k' && !atomic && !crazyhouse && !horde && isEndgame(after) && centreDistance(to) < centreDistance(from)) {
     return 'brings the king toward the center, where it is strong in the endgame';
   }
   return null;
@@ -387,6 +425,7 @@ export function weaknesses(m) {
     const missed = gains(ideal);
     if (missed) return flaw('chance', `misses the chance to win ${missed}`);
   }
+  if (before instanceof Horde && us === 'w') return flaw('safety', hordeWeakness(before, after, move, afterLine));
   return flaw('safety', positionalWeakness(before, after, move));
 }
 
@@ -461,7 +500,7 @@ function positionalWeakness(before, after, move) {
   if (early && 'nb'.includes(move.piece) && ownRank(move.from, us) > 1 && !move.captured) {
     return `moves the ${NAME[move.piece]} a second time while other pieces still need developing`;
   }
-  if (!(before instanceof Crazyhouse) && doubledPawns(after, us) > doubledPawns(before, us)) return 'leaves doubled pawns behind';
+  if (!(before instanceof Crazyhouse || before instanceof Horde) && doubledPawns(after, us) > doubledPawns(before, us)) return 'leaves doubled pawns behind';
   return null;
 }
 

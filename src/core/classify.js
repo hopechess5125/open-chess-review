@@ -1,5 +1,5 @@
 // Turns numbers and board facts into a move label.
-import { Antichess, Atomic, Crazyhouse, KingOfTheHill, wonBy } from './boards.js';
+import { Antichess, Atomic, Crazyhouse, Horde, KingOfTheHill, wonBy } from './boards.js';
 import { VALUE, alreadyHanging, capturable, pieces, swing } from './tactics.js';
 
 export const LABELS = {
@@ -30,6 +30,7 @@ const BLUNDERED = 15;         // the opponent's last move lost at least this muc
 const REAL_CHOICE = 5;        // in Antichess, choosing between a few compulsory captures is not Great
 const PUNISHING_GAP = 5;      // the best answer to a blunder beats the next move by this much
 const COSTLY = 4;             // in Atomic and Crazyhouse giving up a knight or bishop is routine; this much is not
+const HORDE_COST = 5;         // in Horde, Black often gives a piece, even a rook, for a few pawns
 const CLEARLY_BETTER = 60;    // the only winning move: at least this good after it...
 const WORSE = 40;             // ...and below this with any other move
 
@@ -51,7 +52,7 @@ export function sacrificed(before, after, move, score) {
   // In King of the Hill, a king that ignores a hanging piece because it wins the race gives that piece up.
   const race = before instanceof KingOfTheHill && move.piece === 'k' && score.mate > 0;
   const taken = move.captured ? VALUE[move.captured] : 0;
-  const least = before instanceof Crazyhouse ? COSTLY : 2;
+  const least = before instanceof Horde ? HORDE_COST : before instanceof Crazyhouse ? COSTLY : 2;
   // Compare the pieces themselves: a knight for a pawn is a sacrifice even if another pawn comes back.
   if (move.captured === 'p' && pieces(after).filter(p => p.type !== 'p' && p.type !== 'k').length <= FEW_PIECES) return null;
   return offered.find(t => VALUE[t.type] - taken >= least && t.gain > taken && t.gain >= least
