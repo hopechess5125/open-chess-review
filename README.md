@@ -11,7 +11,7 @@ Chrome and Firefox. No AI, no server: Stockfish runs on your own computer, and e
 `dist/firefox/manifest.json`. Firefox removes temporary add-ons when it closes.
 
 Reload any Lichess or Chess.com tabs that were already open. Then open a finished game and click **Review game** (bottom right).
-Keys: `←` `→` `Home` `End`, `K` for the next key moment and `F` to flip the board.
+Keys: `←` `→` `Home` `End`, `K` for the next key moment and `F` to review from the other player's side.
 
 ## Fair play
 

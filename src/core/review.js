@@ -3,7 +3,7 @@ import { Chess } from '../vendor/chess.js';
 import { LABELS, classify, sacrificed } from './classify.js';
 import { WEAK, explain, weaknesses } from './explain.js';
 import { gameAccuracy, negate, winPercent } from './score.js';
-import { uciMove } from './tactics.js';
+import { shownLine, uciMove } from './tactics.js';
 import { phaseAccuracy } from './phases.js';
 
 export const positionKey = fen => fen.split(' ').slice(0, 4).join(' ');
@@ -58,27 +58,22 @@ export function buildReview({ fens, moves }, evals, openings) {
     inBook = inBook && name !== undefined;
     if (inBook && name) opening = name;
 
-    const chess = new Chess(fens[i]);
-    const bestLineSan = [];
-    const bestLineFens = [];
-    for (const u of top.pv.slice(0, 10)) {
-      try { bestLineSan.push(chess.move(uciMove(u)).san); } catch { break; }
-      bestLineFens.push(chess.fen());
-    }
     const reply = next.pv[0] ? new Chess(fens[i + 1]).move(uciMove(next.pv[0])) : null;
 
     const m = {
       ply: i + 1, move, uci, before, after, fenBefore: fens[i], fenAfter: fens[i + 1],
-      bestUci, bestSan: bestLineSan[0], bestLine: top.pv, bestLineSan, bestLineFens, bestScore,
+      bestUci, bestLine: top.pv, bestShown: shownLine(fens[i], top.pv, 10), bestScore,
       score, whiteBefore: white(i), whiteAfter: white(i + 1), winBefore, winAfter, loss,
       secondWin: second ? winPercent(scoreOf(second)) : null,
       isBest, inBook, opening, legalMoves: before.moves().length,
       afterLine: next.pv, reply, previous: moves[i - 1] || null,
       opponentLoss: reviewed[i - 1]?.loss ?? 0,
     };
+    m.bestSan = m.bestShown[0]?.san;
     m.label = classify(m);
     m.sacrifice = m.label === 'brilliant' ? sacrificed(before, after, move) : null;
     m.flaw = WEAK.has(m.label) ? weaknesses(m) : null;
+    m.afterShown = WEAK.has(m.label) ? shownLine(m.fenAfter, m.afterLine, 10) : [];
     m.text = explain(m);
     reviewed.push(m);
   });

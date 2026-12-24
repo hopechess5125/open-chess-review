@@ -39,7 +39,7 @@ let review = null;
 let me = 'w';              // the side whose games are saved
 let history = {};          // saved counts per player
 let ply = 0;
-let preview = null;        // {fens, sans, index} while looking at the engine's line
+let preview = null;        // {line, index} while looking at one of the engine's lines
 let orientation = 'white';
 let depth = 14;
 let player = null;         // timer while playing to the next key moment
@@ -191,7 +191,7 @@ function renderMoves() {
     if (m.color === 'w' || i === 0) rows.push(el('span', { class: 'no' }, `${n}.`));
     if (i === 0 && turn === 'b') rows.push(el('span', { class: 'dim' }, '…'));
     const label = review?.moves[i].label;
-    rows.push(el('button', { 'data-ply': i + 1, onclick: () => go(i + 1), 'aria-label': `${m.san}${label ? `, ${LABELS[label].name}` : ''}` },
+    rows.push(el('button', { class: m.color, 'data-ply': i + 1, onclick: () => go(i + 1), 'aria-label': `${m.san}${label ? `, ${LABELS[label].name}` : ''}` },
       ...(label ? [badge(label, true)] : []), m.san));
     if (m.color === 'b') n++;
   });
@@ -323,14 +323,14 @@ function renderCoach() {
       el('span', { class: 'score' }, m.after.isCheckmate() ? 'Checkmate' : formatScore(m.whiteAfter))),
     el('p', {}, m.text),
   ];
-  if (m.bestLineSan.length && !m.after.isCheckmate()) {
-    parts.push(el('div', { class: 'line' }, el('span', { class: 'dim' }, 'Best line:'),
-      ...m.bestLineSan.map((san, i) => el('button', {
-        class: preview?.index === i ? 'on' : '',
-        onclick: () => { stopPlaying(); preview = { index: i }; draw(); },
-      }, san)),
-      ...(preview ? [el('button', { onclick: () => { preview = null; draw(); } }, 'Back to game')] : [])));
-  }
+  const lineRow = (title, line) => el('div', { class: 'line' }, el('span', { class: 'dim' }, title),
+    ...line.map(({ san }, index) => el('button', {
+      class: preview?.line === line && preview.index === index ? 'on' : '',
+      onclick: () => { stopPlaying(); preview = { line, index }; draw(); },
+    }, san)));
+  if (m.afterShown.length) parts.push(lineRow(`After ${m.move.san}:`, m.afterShown));
+  if (m.bestShown.length && !m.after.isCheckmate()) parts.push(lineRow(m.afterShown.length ? 'Better:' : 'Best line:', m.bestShown));
+  if (preview) parts.push(el('div', { class: 'line' }, el('button', { onclick: () => { preview = null; draw(); } }, 'Back to game')));
   box.replaceChildren(...parts);
 }
 
@@ -355,13 +355,12 @@ function draw() {
   const m = ply ? played.moves[ply - 1] : null;
   let fen = played.fens[ply];
   let lastMove = m ? [m.from, m.to] : [];
-  if (preview) {
-    const r = review.moves[ply - 1];
-    fen = r.bestLineFens[preview.index];
-    const uci = r.bestLine[preview.index];
-    lastMove = [uci.slice(0, 2), uci.slice(2, 4)];
+  const shown = preview?.line[preview.index];
+  if (shown) {
+    fen = shown.fen;
+    lastMove = [shown.from, shown.to];
   }
-  const san = preview ? review.moves[ply - 1].bestLineSan[preview.index] : m?.san;
+  const san = shown ? shown.san : m?.san;
   board.set({
     fen, orientation, lastMove, turnColor: fen.split(' ')[1] === 'w' ? 'white' : 'black',
     check: /[+#]$/.test(san || ''),
@@ -426,10 +425,20 @@ function scrollToMove() {
   if (c.top < b.top || c.bottom > b.bottom) box.scrollTop += c.top - b.top - b.height / 2;
 }
 
-function flip() {
-  orientation = orientation === 'white' ? 'black' : 'white';
+/** Shows the board, the report and the move list from one player's side. */
+function reviewAs(side) {
+  orientation = side;
   if (review) renderReport();
+  renderSwitch();
   draw();
+}
+const flip = () => reviewAs(orientation === 'white' ? 'black' : 'white');
+
+function renderSwitch() {
+  $('as').replaceChildren(el('span', { class: 'dim' }, 'Reviewing as'), ...['white', 'black'].map(side => el('button', {
+    'aria-pressed': String(side === orientation), onclick: () => { reviewAs(side); $('as').querySelector('[aria-pressed=true]').focus(); },
+  }, el('span', { class: `dot ${side[0]}` }), el('span', { class: 'name' }, sideName(side[0])))));
+  $('moves').dataset.side = orientation[0];
 }
 
 function bindControls() {
@@ -472,6 +481,7 @@ async function start() {
   $('source').href = game.url;
   board = Chessground($('board'), { fen: played.fens[0], orientation, viewOnly: true, coordinates: true, animation: { duration: 180 } });
   bindControls();
+  renderSwitch();
   watchTabs();
   restart();
 }

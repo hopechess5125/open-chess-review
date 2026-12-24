@@ -197,6 +197,25 @@ export function playLine(fen, line, us, maxPlies = 8) {
   return { net: sum(won) - sum(lost), won, lost, sans, mate: chess.isCheckmate() };
 }
 
+/**
+ * The start of an engine line for showing to people: about `max` moves, but never
+ * ending in the middle of a trade. Returns [{san, fen, from, to}].
+ */
+export function shownLine(fen, line, max) {
+  const chess = new Chess(fen);
+  const shown = [];   // open = this move can still be taken back at a profit
+  for (const uci of line) {
+    if (shown.length >= max && !shown.at(-1).open) break;
+    let m;
+    try { m = chess.move(uciMove(uci)); } catch { break; }
+    const open = !!m.captured && exchange(chess, m.to) > 0;
+    shown.push({ san: m.san, fen: chess.fen(), from: m.from, to: m.to, open });
+  }
+  // The engine's line ran out first: stop before the trade starts.
+  while (shown.length > 1 && shown.at(-1).open) shown.pop();
+  return shown;
+}
+
 /** Removes equal trades from both lists: what one side is really up. */
 export function cancelTrades(won, lost) {
   const a = [...won].sort((x, y) => VALUE[y] - VALUE[x]);

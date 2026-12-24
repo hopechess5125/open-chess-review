@@ -2,7 +2,7 @@
 // A sentence is produced only when the board confirms it.
 import {
   NAME, VALUE, cancelTrades, capturable, centreDistance, doubledPawns, exchange, fileState, isEndgame,
-  isOutpost, isPassedPawn, kingShelter, motifs, other, ownRank, passTurn, pieces, settledLine, uciMove,
+  isOutpost, isPassedPawn, kingShelter, motifs, other, ownRank, passTurn, pieces, settledLine, shownLine, uciMove,
 } from './tactics.js';
 import { greatReason } from './classify.js';
 import { formatScore, negate } from './score.js';
@@ -165,7 +165,10 @@ export function weaknesses(m) {
     const hit = capturable(after).find(t => t.square === reply.to);
     if (hit) return flaw('loose', hangingText(m, hit, them));
     const why = strengths(m.fenAfter, reply.from + reply.to + (reply.promotion || ''), afterLine, negate(score), move);
-    if (why) return flaw('reply', `allows ${reply.san}, which ${why}`);
+    if (why) {
+      const proof = why.endsWith('by force') ? shownLine(m.fenAfter, afterLine, 5) : [];
+      return flaw('reply', `allows ${reply.san}, which ${why}${proof.length > 2 ? `: ${proof.map(x => x.san).join(' ')}` : ''}`);
+    }
     const { up, down } = cancelTrades(played.lost, played.won);
     if (up.length) {
       return flaw('reply', `loses ${describePieces(up)}${down.length ? ` for ${describePieces(down)}` : ''} after ${played.sans.slice(1, 5).join(' ')}`);
@@ -260,7 +263,7 @@ export function explain(m) {
 
   const swing = `the evaluation goes from ${formatScore(m.whiteBefore)} to ${formatScore(m.whiteAfter)}`;
   const bestWhy = () => strengths(m.fenBefore, m.bestUci, m.bestLine, m.bestScore, m.previous);
-  const bestLine = m.bestLineSan.slice(0, 4).join(' ');
+  const bestLine = shownLine(m.fenBefore, m.bestLine, 4).map(x => x.san).join(' ');
 
   if (WEAK.has(m.label)) {
     const slip = m.label === 'miss' ? `${SIDE[other(m.move.color)]} had just slipped up. ` : '';
