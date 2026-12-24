@@ -319,7 +319,7 @@ function renderGraph() {
     svg('line', { x1: 0, x2: 1000, y1: 50, y2: 50, stroke: '#8a8f9b', 'vector-effect': 'non-scaling-stroke' }),
     svg('line', { id: 'cursor', y1: 0, y2: 100, stroke: '#4b86d8', 'stroke-width': 2, 'vector-effect': 'non-scaling-stroke' }),
     // Zero-length round-capped lines stay round however the graph is stretched.
-    ...review.moves.filter(m => DOTS.has(m.label)).map(m => {
+    ...review.moves.filter(m => m.move.color === orientation[0] && DOTS.has(m.label)).map(m => {
       const [cx, cy] = [x(m.ply), Math.max(5, Math.min(95, y(review.whiteWins[m.ply])))];
       return svg('line', { x1: cx, x2: cx, y1: cy, y2: cy, stroke: LABELS[m.label].color, 'stroke-width': 9, 'stroke-linecap': 'round', 'vector-effect': 'non-scaling-stroke' });
     }));
@@ -337,7 +337,7 @@ function renderCoach() {
   box.hidden = false;
   if (ply === 0) {
     box.replaceChildren(el('div', { class: 'verdict' }, 'Ready'),
-      el('p', {}, 'Press Next key moment to jump through the turning points, or step with the arrow keys.'));
+      el('p', {}, 'Press Next key moment to jump through this side\'s turning points, or step with the arrow keys.'));
     return;
   }
   const m = review.moves[ply - 1];
@@ -418,11 +418,11 @@ function stopPlaying() {
   player = null;
 }
 
-/** Plays the game forward and stops at the next Brilliant, Great, Miss, Mistake or Blunder. */
+/** Plays the game forward and stops at the reviewed side's next Brilliant, Great, Miss, Mistake or Blunder. */
 function playToKeyMoment() {
   if (player) { stopPlaying(); draw(); return; }
   if (!review || ply >= played.moves.length) return;
-  const target = nextKeyMoment(review.moves, ply) ?? played.moves.length;
+  const target = nextKeyMoment(review.moves, ply, orientation[0]) ?? played.moves.length;
   const step = () => {
     if (ply + 1 >= target) stopPlaying();
     show(ply + 1);
@@ -452,10 +452,11 @@ function scrollToMove() {
   if (c.top < b.top || c.bottom > b.bottom) box.scrollTop += c.top - b.top - b.height / 2;
 }
 
-/** Shows the board, the report and the move list from one player's side. */
+/** Shows the board, the report, the graph and the move list from one player's side. */
 function reviewAs(side) {
+  stopPlaying();   // it was heading for the other side's key moment
   orientation = side;
-  if (review) renderReport();
+  if (review) { renderReport(); renderGraph(); }
   renderSwitch();
   draw();
 }

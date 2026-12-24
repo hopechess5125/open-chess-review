@@ -14,6 +14,7 @@ On Lichess it also reviews every variant: **Chess960**, **Three-check**, **King 
 
 Reload any Lichess or Chess.com tabs that were already open. Then open a finished game and click **Review game** (bottom right).
 Keys: `←` `→` `Home` `End`, `K` for the next key moment and `F` to review from the other player's side.
+Key moments and the dots on the graph are those of the side being reviewed.
 
 ## Fair play
 
