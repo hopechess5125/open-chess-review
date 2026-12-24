@@ -3,7 +3,7 @@
 Free, unlimited game reviews with explanations for **finished** games on lichess.org and chess.com.
 Chrome and Firefox. No AI, no server: Stockfish runs on your own computer, and every sentence comes from fixed rules.
 
-On Lichess it also reviews **Chess960**, **Three-check**, **King of the Hill**, **Atomic**, **Crazyhouse**, **Antichess** and **Horde**. Other variants, and variants on Chess.com, are not supported yet.
+On Lichess it also reviews every variant: **Chess960**, **Three-check**, **King of the Hill**, **Atomic**, **Crazyhouse**, **Antichess**, **Horde** and **Racing Kings**. Variants on Chess.com are not supported yet.
 
 ## Install for testing
 
@@ -35,7 +35,7 @@ Keys: `←` `→` `Home` `End`, `K` for the next key moment and `F` to review fr
 
 ## Variants
 
-- Chess960 uses the normal Stockfish. Three-check, King of the Hill, Atomic, Crazyhouse, Antichess and Horde use Fairy-Stockfish, which knows their rules.
+- Chess960 uses the normal Stockfish. Three-check, King of the Hill, Atomic, Crazyhouse, Antichess, Horde and Racing Kings use Fairy-Stockfish, which knows their rules.
 - Winning chances use the same formula as normal chess, as Lichess does. In real Three-check and King of the Hill games an
   advantage is worth less than the formula says, so the labels there are on the strict side.
 - Explanations know the extra ways to win: a second or third check, and a king that can reach the center.
@@ -47,6 +47,9 @@ Keys: `←` `→` `Home` `End`, `K` for the next key moment and `F` to review fr
   Brilliant, because giving pieces away is the goal there.
 - Horde explains which pawns stand without protection and when a black piece gets behind them. Black often gives a piece
   for pawns there, so only bigger sacrifices can be Brilliant.
+- Racing Kings explains the race: kings moving up, being held back, and Black's last move for a draw. Only a sacrifice that
+  forces a win can be Brilliant there. The board always has
+  White at the bottom, as on Lichess.
 - Atomic opening moves count as Book when strong players on Lichess often play them and its analysis does not call them mistakes.
   `scripts/atomic-book.mjs` makes that list from the Lichess database.
 

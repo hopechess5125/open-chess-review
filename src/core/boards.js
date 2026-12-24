@@ -21,7 +21,7 @@ export const copy = (chess, fen = chess.fen()) => new chess.constructor(fen, { s
 /** How the last move won the game, or null when the game goes on or is drawn. */
 export const wonBy = chess => chess.variantWin?.() ?? (chess.isCheckmate() ? 'Checkmate' : null);
 
-/** How the last move lost the game (only possible in Antichess), or null. */
+/** How the last move lost the game (only possible in Antichess and Racing Kings), or null. */
 export const lostBy = chess => chess.variantLoss?.() ?? null;
 
 /** The first king to reach d4, e4, d5 or e5 wins. */
@@ -140,6 +140,42 @@ export class Atomic extends Chess {
   _undoMove() {
     for (const [i, piece] of this._blasts.pop() ?? []) this._set(i, piece);
     return super._undoMove();
+  }
+}
+
+const RACE_START = '8/8/8/8/8/8/krbnNBRK/qrbnNBRQ w - - 0 1';
+
+/**
+ * Racing Kings: the first king on the eighth rank wins, and checks are not allowed. Black may
+ * answer White's arrival with one last move: if the black king arrives too, it is a draw.
+ */
+export class RacingKings extends Chess {
+  constructor(fen = RACE_START, options) { super(fen, options); }
+
+  arrived(color) { return this._kings[color] < 8; }
+
+  variantWin() {
+    if (this.arrived('w') === this.arrived('b')) return null;
+    if (this.arrived('b')) return 'King at the finish';
+    return this._turn === 'b' && !this.canStillDraw() ? 'King at the finish' : null;
+  }
+
+  /** Black had one last move and did not use it to arrive as well. */
+  variantLoss() { return this._turn === 'w' && this.arrived('w') && !this.arrived('b') ? 'King at the finish' : null; }
+
+  variantDraw() { return this.arrived('w') && this.arrived('b'); }
+
+  /** White has arrived; can the black king get there with the last move? */
+  canStillDraw() { return this.arrived('w') && this._turn === 'b' && this._moves().some(m => m.piece === 'k' && m.to < 8); }
+
+  isInsufficientMaterial() { return false; }
+
+  /** Used to decide what is legal: no move may leave either king attacked. */
+  _isKingAttacked() { return super._isKingAttacked('w') || super._isKingAttacked('b'); }
+
+  _moves(options) {
+    const over = this.arrived('b') || (this.arrived('w') && this._turn === 'w');
+    return over ? [] : super._moves(options);
   }
 }
 

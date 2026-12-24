@@ -179,6 +179,9 @@ function renderPocket(types) {
     ...counts.map(([t, n]) => el('span', {}, `${GLYPHS[t]}\uFE0E`, ...(n > 1 ? [el('small', {}, String(n))] : []))));
 }
 
+/** The side at the bottom of the board. */
+const below = () => (variant.whiteBelow ? 'white' : orientation);
+
 function renderPlayers() {
   const sofar = review?.accuracyAt(ply);
   const shown = preview?.line[preview.index];
@@ -196,8 +199,8 @@ function renderPlayers() {
         'Accuracy so far ', el('b', {}, percent(sofar[color])))] : []),
     );
   };
-  fill($('top-player'), orientation === 'white' ? 'b' : 'w');
-  fill($('bottom-player'), orientation === 'white' ? 'w' : 'b');
+  fill($('top-player'), below() === 'white' ? 'b' : 'w');
+  fill($('bottom-player'), below() === 'white' ? 'w' : 'b');
 }
 
 function renderMoves() {
@@ -386,17 +389,17 @@ function draw() {
   }
   const san = shown ? shown.san : m?.san;
   board.set({
-    fen, orientation, lastMove, turnColor: fen.split(' ')[1] === 'w' ? 'white' : 'black',
+    fen, orientation: below(), lastMove, turnColor: fen.split(' ')[1] === 'w' ? 'white' : 'black',
     check: /[+#]$/.test(san || ''),
     drawable: { autoShapes: boardShapes() },
   });
 
   const score = review?.whiteScores[ply];
   const white = review ? review.whiteWins[ply] : 50;
-  $('evalbar').classList.toggle('flipped', orientation === 'black');
+  $('evalbar').classList.toggle('flipped', below() === 'black');
   $('evalfill').style.height = `${white}%`;
   $('evaltext').textContent = score && !preview ? formatScore(score).replace(/^[+-]/, '') : '';
-  $('evaltext').classList.toggle('on-dark', orientation === 'white' ? white < 6 : white < 94);
+  $('evaltext').classList.toggle('on-dark', below() === 'white' ? white < 6 : white < 94);
   const cursor = document.getElementById('cursor');
   if (cursor) {
     const cx = (ply / (played.fens.length - 1)) * 1000;
@@ -505,7 +508,7 @@ async function start() {
   document.title = `${game.white.name} vs ${game.black.name} · Game review`;
   if (game.variant !== 'standard') document.querySelector('h1').textContent = `${variant.name} review`;
   $('source').href = game.url;
-  board = Chessground($('board'), { fen: played.fens[0], orientation, viewOnly: true, coordinates: true, animation: { duration: 180 } });
+  board = Chessground($('board'), { fen: played.fens[0], orientation: below(), viewOnly: true, coordinates: true, animation: { duration: 180 } });
   bindControls();
   renderSwitch();
   watchTabs();

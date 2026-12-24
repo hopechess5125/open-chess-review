@@ -6,7 +6,7 @@ import {
 } from './tactics.js';
 import { greatReason } from './classify.js';
 import { formatScore, negate } from './score.js';
-import { Antichess, Atomic, Chess960, Crazyhouse, Horde, KingOfTheHill, ThreeCheck, copy, lostBy, wonBy } from './boards.js';
+import { Antichess, Atomic, Chess960, Crazyhouse, Horde, KingOfTheHill, RacingKings, ThreeCheck, copy, lostBy, wonBy } from './boards.js';
 
 export const SIDE = { w: 'White', b: 'Black' };
 const poss = c => `${SIDE[c]}'s`;
@@ -42,6 +42,7 @@ const WINS = {
   Checkmate: 'delivers checkmate',
   'Third check': 'gives the third check and wins the game',
   'King in the center': 'brings the king to the center and wins the game',
+  'King at the finish': 'brings the king to the eighth rank and wins the race',
   'Horde destroyed': 'takes the last white piece and wins the game',
   'King blown up': 'blows up the king and wins the game',
 };
@@ -55,7 +56,8 @@ function variantStrength(before, after, us) {
     return 'gives the second check, so one more check wins the game';
   }
   const next = before.variantWin ? passTurn(after) : null;
-  const winning = next?.moves({ verbose: true }).find(m => {
+  const piece = before instanceof KingOfTheHill || before instanceof RacingKings ? 'k' : undefined;   // only the king wins there
+  const winning = next?.moves({ verbose: true, piece }).find(m => {
     next.move(uciMove(uciOf(m)));
     const won = next.variantWin();
     next.undo();
@@ -172,6 +174,56 @@ function antichessFlaw({ before, after, move, reply, afterLine, bestUci, score, 
   return null;
 }
 
+const RANKS = ['', 'first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'];
+const rankOf = sq => +sq[1];
+
+/** Racing Kings: the squares on a higher rank that a side's king could step to if it were its turn. */
+function stepsUp(chess, color) {
+  const from = kingOf(chess, color);
+  const mine = chess.turn() === color ? chess : passTurn(chess);
+  return mine.moves({ piece: 'k' }).map(san => san.slice(-2)).filter(to => rankOf(to) > rankOf(from));
+}
+
+/** Racing Kings: how the race ended without a win for this side, or could still end; null while both kings are on their way. */
+function finish(after, us) {
+  if (after.variantDraw()) return 'brings the king to the eighth rank as well, so the race is a draw';
+  if (after.variantLoss()) return `does not bring the king to the eighth rank, so ${SIDE[other(us)]} wins the race`;
+  if (after.arrived(us)) return `brings the king to the eighth rank, but ${poss(other(us))} king can still get there with the last move`;
+  return null;
+}
+
+/** Racing Kings: what a move does for the race. */
+function raceStrength(before, after, { color: us, piece: type, from, to }) {
+  const them = other(us);
+  if (type === 'k' && rankOf(to) > rankOf(from)) {
+    const left = 8 - rankOf(to);
+    return `moves the king up to the ${RANKS[rankOf(to)]} rank, ${left === 1 ? 'one step' : `${COUNT[left]} steps`} from the finish`;
+  }
+  const next = Math.min(8, rankOf(kingOf(after, them)) + 1);
+  if (stepsUp(before, them).length && !stepsUp(after, them).length) {
+    return `keeps ${poss(them)} king from reaching the ${RANKS[next]} rank`;
+  }
+  if (type !== 'k' && !stepsUp(before, us).length && stepsUp(after, us).length) return 'clears the way for the king to move up';
+  return null;
+}
+
+/** Racing Kings: what a move spoils in the race. */
+function raceWeakness({ before, after, move: { color: us, piece: type, from, to }, reply, bestUci }) {
+  const them = other(us);
+  if (before.canStillDraw()) return 'misses the last chance to bring the king to the eighth rank for a draw';
+  if (reply?.piece === 'k' && rankOf(reply.to) > rankOf(reply.from)) {
+    const where = `move up to the ${RANKS[rankOf(reply.to)]} rank with ${reply.san}`;
+    if (!stepsUp(before, them).length) return `opens the way for ${poss(them)} king to ${where}`;
+    // Only worth saying when the best move would have stopped it.
+    const best = copy(before);
+    best.move(uciMove(bestUci));
+    if (!stepsUp(best, them).length) return `lets ${poss(them)} king ${where}`;
+  }
+  if (type === 'k' && rankOf(to) < rankOf(from)) return 'takes the king further from the finish';
+  if (stepsUp(before, us).length && !stepsUp(after, us).length) return 'leaves the king without a way to move up';
+  return null;
+}
+
 /** Horde: the white pawns that nothing protects. */
 const alone = chess => pieces(chess).filter(p => p.type === 'p' && p.color === 'w' && !chess.attackers(p.square, 'w').length).map(p => p.square);
 
@@ -256,6 +308,8 @@ export function strengths(before, uci, line, score, previous) {
 
   const win = wonBy(after);
   if (win) return move.drop ? `drops a ${NAME[move.piece]} with checkmate` : WINS[win];
+  const end = before instanceof RacingKings ? finish(after, us) : null;
+  if (end) return end;
   if (score.mate > 0) return `forces ${goal(before)} in ${score.mate}`;
   if (after.isStalemate()) return 'forces a draw by stalemate';
   if (move.promotion && !move.exploded) return `promotes to a ${NAME[move.promotion]}`;
@@ -303,6 +357,9 @@ export function strengths(before, uci, line, score, previous) {
       ? `trades ${NAME[move.piece]}s${drops ? ', so both sides get one to drop' : ''}` : `trades the ${NAME[move.piece]} for the ${NAME[move.captured]} on ${move.to}`;
   }
 
+  const race = before instanceof RacingKings ? raceStrength(before, after, move) : null;
+  if (race) return race;
+
   // What was in danger before this move, and is it still?
   const threatened = passTurn(before) ? capturable(passTurn(before)) : [];
   const stillHanging = capturable(after);
@@ -336,6 +393,7 @@ function positional(before, after, move) {
     return kingSteps(to, kingOf(after, us)) <= 2 ? `adds a ${NAME[type]} to the defense of the king` : null;
   }
   const horde = before instanceof Horde;
+  if (before instanceof RacingKings) return null;   // no pawns, no castling: raceStrength has said it all
   const early = before.moveNumber() <= 12 && !horde;
   const special = horde ? hordeStrength(before, after, move) : null;
   if (special) return special;
@@ -425,6 +483,7 @@ export function weaknesses(m) {
     const missed = gains(ideal);
     if (missed) return flaw('chance', `misses the chance to win ${missed}`);
   }
+  if (before instanceof RacingKings) return flaw('safety', raceWeakness(m));
   if (before instanceof Horde && us === 'w') return flaw('safety', hordeWeakness(before, after, move, afterLine));
   return flaw('safety', positionalWeakness(before, after, move));
 }

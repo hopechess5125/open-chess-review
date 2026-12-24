@@ -1,5 +1,5 @@
 // Turns numbers and board facts into a move label.
-import { Antichess, Atomic, Crazyhouse, Horde, KingOfTheHill, wonBy } from './boards.js';
+import { Antichess, Atomic, Crazyhouse, Horde, KingOfTheHill, RacingKings, wonBy } from './boards.js';
 import { VALUE, alreadyHanging, capturable, pieces, swing } from './tactics.js';
 
 export const LABELS = {
@@ -42,6 +42,8 @@ const WORSE = 40;             // ...and below this with any other move
  */
 export function sacrificed(before, after, move, score) {
   if (before instanceof Antichess) return null;   // giving pieces away is the whole idea
+  // Pieces hang all the time in Racing Kings; giving one up only means something when it wins the race.
+  if (before instanceof RacingKings && !(score.mate > 0)) return null;
   if (before instanceof Atomic) {
     const cost = move.exploded ? -swing(move) : capturable(after).find(t => t.square === move.to)?.gain ?? 0;
     return cost >= COSTLY ? { type: move.piece, square: move.to } : null;
@@ -49,8 +51,8 @@ export function sacrificed(before, after, move, score) {
   const old = new Set(before.inCheck() ? alreadyHanging(before).map(t => t.square) : []);
   const offered = capturable(after).filter(t => t.type !== 'p' && (t.square === move.to || !old.has(t.square)));
   if (!offered.length) return null;
-  // In King of the Hill, a king that ignores a hanging piece because it wins the race gives that piece up.
-  const race = before instanceof KingOfTheHill && move.piece === 'k' && score.mate > 0;
+  // In King of the Hill and Racing Kings, a king that ignores a hanging piece because it wins the race gives that piece up.
+  const race = (before instanceof KingOfTheHill || before instanceof RacingKings) && move.piece === 'k' && score.mate > 0;
   const taken = move.captured ? VALUE[move.captured] : 0;
   const least = before instanceof Horde ? HORDE_COST : before instanceof Crazyhouse ? COSTLY : 2;
   // Compare the pieces themselves: a knight for a pawn is a sacrifice even if another pawn comes back.

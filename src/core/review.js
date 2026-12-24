@@ -26,7 +26,7 @@ export function replay(game) {
 export function finalPosition(chess) {
   if (wonBy(chess)) return { lines: [{ mate: 0, pv: [] }] };
   if (lostBy(chess)) return { lines: [{ mate: 1, pv: [] }] };
-  if (chess.isStalemate() || chess.isInsufficientMaterial()) return { lines: [{ cp: 0, pv: [] }] };
+  if (chess.variantDraw?.() || chess.isStalemate() || chess.isInsufficientMaterial()) return { lines: [{ cp: 0, pv: [] }] };
   return null;
 }
 
