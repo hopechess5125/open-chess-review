@@ -3,8 +3,9 @@ import { Chessground } from './vendor/chessground.min.js';
 import { findBlockers, SITE_PATTERNS } from './core/guard.js';
 import { analysePositions } from './core/engine.js';
 import { buildReview, finalPosition, replay } from './core/review.js';
-import { wonBy } from './core/boards.js';
+import { copy, wonBy } from './core/boards.js';
 import { variantOf } from './core/variants.js';
+import { NAME, uciMove } from './core/tactics.js';
 import { formatScore } from './core/score.js';
 import { LABELS } from './core/classify.js';
 import { nextKeyMoment } from './core/key-moments.js';
@@ -169,9 +170,19 @@ function watchTabs() {
 const percent = v => (v == null ? '–' : `${v.toFixed(1)}%`);
 const sideName = c => (c === 'w' ? game.white.name : game.black.name);
 
+const GLYPHS = { q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+/** Crazyhouse: the pieces a player can drop. */
+function renderPocket(types) {
+  const counts = Object.keys(GLYPHS).map(t => [t, types.filter(x => x === t).length]).filter(([, n]) => n);
+  const text = counts.map(([t, n]) => `${n} ${NAME[t]}${n > 1 ? 's' : ''}`).join(', ') || 'nothing';
+  return el('span', { class: 'pocket', role: 'img', title: `In hand: ${text}`, 'aria-label': `In hand: ${text}` },
+    ...counts.map(([t, n]) => el('span', {}, `${GLYPHS[t]}\uFE0E`, ...(n > 1 ? [el('small', {}, String(n))] : []))));
+}
+
 function renderPlayers() {
   const sofar = review?.accuracyAt(ply);
-  const at = played.boards[ply];
+  const shown = preview?.line[preview.index];
+  const at = shown ? copy(played.boards[0], shown.fen) : played.boards[ply];
   const checks = at.checksLeft && (color => at.checksLeft(color));
   const fill = (node, color) => {
     const p = color === 'w' ? game.white : game.black;
@@ -180,6 +191,7 @@ function renderPlayers() {
       el('span', { class: 'name' }, `${p.title ? `${p.title} ` : ''}${p.name}`),
       el('span', { class: 'dim' }, p.rating ? `${p.rating}` : ''),
       ...(checks ? [el('span', { class: 'dim' }, `Checks: ${3 - checks(color)} of 3`)] : []),
+      ...(at.pocket ? [renderPocket(at.pocket(color))] : []),
       ...(sofar ? [el('span', { class: 'sofar', title: 'Accuracy counting only the moves up to this position' },
         'Accuracy so far ', el('b', {}, percent(sofar[color])))] : []),
     );
@@ -354,7 +366,11 @@ function boardShapes() {
     },
   }];
   if (!m.isBest && m.label !== 'book') {
-    shapes.push({ orig: m.bestUci.slice(0, 2), dest: m.bestUci.slice(2, 4), brush: 'green' });
+    const best = uciMove(m.bestUci);
+    if (best.drop) {
+      shapes.push({ orig: best.to, brush: 'green' },
+        { orig: best.to, piece: { role: NAME[best.drop], color: m.move.color === 'w' ? 'white' : 'black', scale: 0.7 } });
+    } else shapes.push({ orig: best.from, dest: best.to, brush: 'green' });
   }
   return shapes;
 }

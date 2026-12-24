@@ -4,12 +4,15 @@ import { Chess } from '../vendor/chess.js';
 
 const CENTER = new Set(['d4', 'e4', 'd5', 'e5']);
 const CHECKS_TO_WIN = 3;
-const KINGSIDE = 32;    // chess.js' own move and castling-right flags
+const IN_HAND = ['q', 'r', 'b', 'n', 'p'];
+const NORMAL = 1;       // chess.js' own move flags
+const KINGSIDE = 32;    // these two are also castling rights
 const QUEENSIDE = 64;
 const SIDES = [[KINGSIDE, 'k'], [QUEENSIDE, 'q']];
 const index = sq => (8 - sq[1]) * 16 + 'abcdefgh'.indexOf(sq[0]);
 const nameOf = i => 'abcdefgh'[i & 7] + (8 - (i >> 4));
 const around = i => [-17, -16, -15, -1, 1, 15, 16, 17].map(step => i + step).filter(j => !(j & 0x88));
+const asDrop = move => Object.assign(move, { drop: true, uci: `${move.piece.toUpperCase()}@${move.to}` });
 const homeRow = color => (color === 'w' ? 112 : 0);
 
 /** The same position on a board of the same kind; fen = another position for that kind of board. */
@@ -134,6 +137,148 @@ export class Atomic extends Chess {
   _undoMove() {
     for (const [i, piece] of this._blasts.pop() ?? []) this._set(i, piece);
     return super._undoMove();
+  }
+}
+
+/**
+ * Crazyhouse: a captured piece changes sides and can later be dropped on an empty square. The
+ * FEN lists the pieces in hand, "...RNBQKBNR[Pn]", and marks promoted pieces, "Q~", which go
+ * back to being pawns. Drops carry `drop: true` and `uci`; their `from` is the square itself.
+ */
+export class Crazyhouse extends Chess {
+  load(fen, options) {
+    const fields = fen.split(/\s+/);
+    const [, rows, inHand = ''] = fields[0].match(/^([^[]*)(?:\[(.*)\])?$/);
+    this._pockets = { w: {}, b: {} };
+    for (const c of inHand.replace('-', '')) {
+      const pocket = this._pockets[c < 'a' ? 'w' : 'b'];
+      pocket[c.toLowerCase()] = (pocket[c.toLowerCase()] ?? 0) + 1;
+    }
+    this._promoted = new Set();
+    rows.split('/').forEach((row, y) => {
+      let x = 0;
+      for (const c of row) {
+        if (c === '~') this._promoted.add(y * 16 + x - 1);
+        else x += +c || 1;
+      }
+    });
+    this._old = [];
+    fields[0] = rows.replaceAll('~', '');
+    super.load(fields.join(' '), options);
+  }
+
+  fen(options) {
+    const fields = super.fen(options).split(' ');
+    const rows = fields[0].split('/').map((row, y) => {
+      let x = 0;
+      return row.replace(/./g, c => {
+        x += +c || 1;
+        return c > '9' && this._promoted.has(y * 16 + x - 1) ? `${c}~` : c;
+      });
+    });
+    const inHand = ['w', 'b'].map(color => IN_HAND.map(t => (color === 'w' ? t.toUpperCase() : t).repeat(this._pockets[color][t] ?? 0)).join(''));
+    fields[0] = `${rows.join('/')}[${inHand.join('')}]`;
+    return fields.join(' ');
+  }
+
+  /** The pieces a side can drop, most valuable first: ['q', 'p', 'p']. */
+  pocket(color) { return IN_HAND.flatMap(t => Array(this._pockets[color][t] ?? 0).fill(t)); }
+
+  isInsufficientMaterial() { return false; }   // no piece ever leaves the game
+
+  move(move, options) {
+    const drop = typeof move === 'string' ? move.match(/^([PNBRQ]?)@([a-h][1-8])/) : move.drop && [null, move.drop, move.to];
+    if (!drop) return super.move(move, options);
+    const type = drop[1].toLowerCase() || 'p';
+    return this._withOnly(this._drops(type), () => asDrop(super.move({ from: drop[2], to: drop[2] }, options)));
+  }
+
+  /** drops: false leaves the drops out. */
+  moves(options = {}) {
+    if (!options.verbose || options.square || options.piece) return super.moves(options);
+    const list = options.drops === false ? super._moves() : this._moves();
+    return this._withOnly(list, () => super.moves(options).map((m, i) => (list[i].drop ? asDrop(m) : m)));
+  }
+
+  /** Runs f while the moves of this position (not of later ones) are already known; saves making them again and again. */
+  _withOnly(list, f) {
+    this._known = { depth: this._history.length, list };
+    try { return f(); } finally { this._known = null; }
+  }
+
+  _moves(options = {}) {
+    const wanted = options.piece || options.square;
+    if (!wanted && this._known?.depth === this._history.length) return this._known.list;
+    const moves = super._moves(options);
+    return wanted ? moves : moves.concat(...Object.keys(this._pockets[this._turn]).map(type => this._drops(type)));
+  }
+
+  _drops(type) {
+    const color = this._turn;
+    const drops = [];
+    if (!this._pockets[color][type]) return drops;
+    const check = this.isCheck();
+    for (let i = 0; i < 120; i++) {
+      if (i & 0x88) { i += 7; continue; }
+      if (this._board[i] || (type === 'p' && (i < 16 || i > 111))) continue;
+      if (check) {   // the drop has to stand in the way
+        this._board[i] = { type, color };
+        const safe = !this.isCheck();
+        delete this._board[i];
+        if (!safe) continue;
+      }
+      drops.push({ color, from: i, to: i, piece: type, flags: NORMAL, drop: true });
+    }
+    return drops;
+  }
+
+  _moveToSan(move, moves) {
+    if (!move.drop) return super._moveToSan(move, moves.filter(m => !m.drop));
+    this._makeMove(move);
+    const end = this.isCheck() ? (this.isCheckmate() ? '#' : '+') : '';
+    this._undoMove();
+    return `${move.piece.toUpperCase()}@${nameOf(move.to)}${end}`;
+  }
+
+  _makeMove(move) {
+    const { color, from, to, piece, captured, promotion } = move;
+    this._old.push({ pockets: this._pockets, promoted: this._promoted });
+    const add = (type, n) => {
+      const mine = this._pockets[color];
+      this._pockets = { ...this._pockets, [color]: { ...mine, [type]: (mine[type] ?? 0) + n } };
+    };
+    if (move.drop) {
+      add(piece, -1);
+      this._push(move);
+      this._set(to, { type: piece, color });
+      this._epSquare = -1;
+      this._halfMoves++;
+      if (color === 'b') this._moveNumber++;
+      this._turn = color === 'w' ? 'b' : 'w';
+      return;
+    }
+    if (captured) add(this._promoted.has(to) ? 'p' : captured, 1);
+    if (promotion || this._promoted.size) {
+      const promoted = new Set(this._promoted);
+      promoted.delete(to);
+      if (promoted.delete(from) || promotion) promoted.add(to);
+      this._promoted = promoted;
+    }
+    super._makeMove(move);
+  }
+
+  _undoMove() {
+    const before = this._old.pop();
+    if (before) { this._pockets = before.pockets; this._promoted = before.promoted; }
+    const old = this._history.at(-1);
+    if (!old?.move.drop) return super._undoMove();
+    this._history.pop();
+    this._clear(old.move.to);
+    this._turn = old.turn;
+    this._epSquare = old.epSquare;
+    this._halfMoves = old.halfMoves;
+    this._moveNumber = old.moveNumber;
+    return old.move;
   }
 }
 

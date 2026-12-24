@@ -7,7 +7,7 @@
   ]);
   const LICHESS_LIVE = new Set(['created', 'started']);
   // The kinds of chess that can be reviewed; the names are the keys of VARIANTS in core/variants.js.
-  const LICHESS_VARIANTS = { standard: 'standard', fromPosition: 'standard', chess960: 'chess960', threeCheck: 'threeCheck', kingOfTheHill: 'kingOfTheHill', atomic: 'atomic' };
+  const LICHESS_VARIANTS = { standard: 'standard', fromPosition: 'standard', chess960: 'chess960', threeCheck: 'threeCheck', kingOfTheHill: 'kingOfTheHill', atomic: 'atomic', crazyhouse: 'crazyhouse' };
   // Lichess pages whose path happens to look like an 8-character game id.
   const LICHESS_PAGES = new Set(['analysis', 'training', 'practice', 'features']);
 

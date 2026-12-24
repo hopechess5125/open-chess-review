@@ -4,9 +4,10 @@ import { copy } from './boards.js';
 export const VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
 export const NAME = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
 export const other = c => (c === 'w' ? 'b' : 'w');
-/** How engines write a move; Chess960 castling has its own way. */
+/** How engines write a move; Chess960 castling and Crazyhouse drops ("N@f7") have their own way. */
 export const uciOf = m => m.uci ?? m.from + m.to + (m.promotion || '');
-export const uciMove = uci => ({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+export const uciMove = uci => (uci[1] === '@' ? { drop: uci[0].toLowerCase(), to: uci.slice(2, 4) }
+  : { from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
 
 const file = sq => sq.charCodeAt(0) - 97;
 const rank = sq => +sq[1] - 1;
@@ -72,7 +73,7 @@ export function exchange(chess, sq) {
 /** Pieces the side to move can win right now: [{square, type, gain}], biggest first. */
 export function capturable(chess) {
   const squares = new Map();
-  for (const m of chess.moves({ verbose: true })) {
+  for (const m of chess.moves({ verbose: true, drops: false })) {
     // A king can only be "captured" when alreadyHanging() looks at a position with check.
     if (m.captured && m.captured !== 'k' && !m.flags.includes('e')) squares.set(m.to, m.captured);
   }
@@ -154,9 +155,13 @@ export function motifs(before, after, move) {
   return found;
 }
 
-/** Material on the board from one side's view. */
-export const balance = (chess, us) =>
-  pieces(chess).filter(p => p.type !== 'k').reduce((s, p) => s + (p.color === us ? 1 : -1) * VALUE[p.type], 0);
+/** Material from one side's view. */
+export const balance = (chess, us) => {
+  const board = pieces(chess).filter(p => p.type !== 'k').reduce((s, p) => s + (p.color === us ? 1 : -1) * VALUE[p.type], 0);
+  if (!chess.pocket) return board;
+  // In Crazyhouse a captured piece counts twice, lost by one side and in the hand of the other; count it once.
+  return (board + total(chess.pocket(us)) - total(chess.pocket(other(us)))) / 2;
+};
 
 /**
  * What a line really wins or loses. Engine lines can stop in the middle of a
@@ -281,6 +286,8 @@ export const nonPawnMaterial = chess =>
 export const isEndgame = chess => nonPawnMaterial(chess) <= 26;
 
 export const kingSteps = (a, b) => Math.max(Math.abs(file(a) - file(b)), Math.abs(rank(a) - rank(b)));
+
+export const kingOf = (chess, color) => pieces(chess).find(p => p.type === 'k' && p.color === color).square;
 
 export const centreDistance = sq => Math.max(Math.abs(file(sq) - 3.5), Math.abs(rank(sq) - 3.5));
 

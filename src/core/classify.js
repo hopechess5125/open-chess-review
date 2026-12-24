@@ -1,5 +1,5 @@
 // Turns numbers and board facts into a move label.
-import { Atomic, KingOfTheHill, wonBy } from './boards.js';
+import { Atomic, Crazyhouse, KingOfTheHill, wonBy } from './boards.js';
 import { VALUE, alreadyHanging, capturable, pieces, swing } from './tactics.js';
 
 export const LABELS = {
@@ -28,7 +28,7 @@ const ALREADY_WINNING = 90;   // no Brilliant when an ordinary move also wins
 const STILL_FINE = 40;        // a Miss throws away a chance but does not lose
 const BLUNDERED = 15;         // the opponent's last move lost at least this much
 const PUNISHING_GAP = 5;      // the best answer to a blunder beats the next move by this much
-const ATOMIC_COST = 4;        // in Atomic every capture costs a piece, and a knight or bishop for a pawn is routine
+const COSTLY = 4;             // in Atomic and Crazyhouse giving up a knight or bishop is routine; this much is not
 const CLEARLY_BETTER = 60;    // the only winning move: at least this good after it...
 const WORSE = 40;             // ...and below this with any other move
 
@@ -41,7 +41,7 @@ const WORSE = 40;             // ...and below this with any other move
 export function sacrificed(before, after, move, score) {
   if (before instanceof Atomic) {
     const cost = move.exploded ? -swing(move) : capturable(after).find(t => t.square === move.to)?.gain ?? 0;
-    return cost >= ATOMIC_COST ? { type: move.piece, square: move.to } : null;
+    return cost >= COSTLY ? { type: move.piece, square: move.to } : null;
   }
   const old = new Set(before.inCheck() ? alreadyHanging(before).map(t => t.square) : []);
   const offered = capturable(after).filter(t => t.type !== 'p' && (t.square === move.to || !old.has(t.square)));
@@ -49,9 +49,10 @@ export function sacrificed(before, after, move, score) {
   // In King of the Hill, a king that ignores a hanging piece because it wins the race gives that piece up.
   const race = before instanceof KingOfTheHill && move.piece === 'k' && score.mate > 0;
   const taken = move.captured ? VALUE[move.captured] : 0;
+  const least = before instanceof Crazyhouse ? COSTLY : 2;
   // Compare the pieces themselves: a knight for a pawn is a sacrifice even if another pawn comes back.
   if (move.captured === 'p' && pieces(after).filter(p => p.type !== 'p' && p.type !== 'k').length <= FEW_PIECES) return null;
-  return offered.find(t => VALUE[t.type] - taken >= 2 && t.gain > taken && t.gain >= 2
+  return offered.find(t => VALUE[t.type] - taken >= least && t.gain > taken && t.gain >= least
     // A quiet move that merely leaves another piece under attack is not an offer.
     && (t.square === move.to || move.captured || race)) || null;
 }

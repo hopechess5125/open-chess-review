@@ -25,7 +25,7 @@ function regionScore(y, white, black) {
 
 function describe(fen) {
   // Only the pieces matter here, whatever the variant. rows[0] is rank 8.
-  const rows = new Chess(`${fen.split(' ')[0]} w - - 0 1`, { skipValidation: true }).board();
+  const rows = new Chess(`${fen.split(' ')[0].replace(/\[.*\]|~/g, '')} w - - 0 1`, { skipValidation: true }).board();
   const officers = count(rows.flat(), p => p.type !== 'p' && p.type !== 'k');
   let mixed = 0;
   for (let y = 1; y <= 7; y++) {

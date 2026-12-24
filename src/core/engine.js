@@ -35,7 +35,10 @@ class Engine {
   analyse(fen, depth) {
     return new Promise((resolve, reject) => {
       this.job = { lines: [], resolve, reject };
-      this.send('ucinewgame'); // clean slate, so the same game always gets the same review
+      // Clean slate, so the same game always gets the same review. Fairy-Stockfish keeps its pawn
+      // evaluations after ucinewgame, but not after its threads are made anew.
+      this.send('setoption name Threads value 1');
+      this.send('ucinewgame');
       this.send(`position fen ${fen}`);
       this.send(`go depth ${depth} nodes 3000000`);
     });

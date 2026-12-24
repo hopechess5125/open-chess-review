@@ -35,6 +35,8 @@ cg-board square.check { background: radial-gradient(circle, #f33 0, #e00a 45%, t
 .player { display: flex; align-items: center; gap: 9px; height: 44px; padding-left: 38px; }
 .name { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dim { color: var(--dim); }
+.pocket { display: inline-flex; gap: 6px; font-size: 20px; line-height: 1; }
+.pocket small { margin-left: 1px; font-size: 12px; font-weight: 700; }
 .sofar { margin-left: auto; color: var(--dim); white-space: nowrap; }
 .sofar b { display: inline-block; min-width: 56px; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
 .dot { width: 13px; height: 13px; border-radius: 3px; border: 1px solid #8a94a3; flex: none; }
