@@ -21,6 +21,9 @@ export const copy = (chess, fen = chess.fen()) => new chess.constructor(fen, { s
 /** How the last move won the game, or null when the game goes on or is drawn. */
 export const wonBy = chess => chess.variantWin?.() ?? (chess.isCheckmate() ? 'Checkmate' : null);
 
+/** How the last move lost the game (only possible in Antichess), or null. */
+export const lostBy = chess => chess.variantLoss?.() ?? null;
+
 /** The first king to reach d4, e4, d5 or e5 wins. */
 export class KingOfTheHill extends Chess {
   variantWin() { return ['w', 'b'].some(c => CENTER.has(this.kingSquare(c))) ? 'King in the center' : null; }
@@ -137,6 +140,46 @@ export class Atomic extends Chess {
   _undoMove() {
     for (const [i, piece] of this._blasts.pop() ?? []) this._set(i, piece);
     return super._undoMove();
+  }
+}
+
+/**
+ * Antichess: whoever has no move left wins, usually by losing every piece. Captures are
+ * compulsory, a king is an ordinary piece (so there can be several) and there is no castling.
+ */
+export class Antichess extends Chess {
+  load(fen, options) {
+    const fields = fen.split(/\s+/);
+    fields[2] = '-';
+    super.load(fields.join(' '), { ...options, skipValidation: true });   // a side can be without a king
+  }
+
+  /** The player to move has won: the last move lost the game. */
+  variantLoss() {
+    if (this._moves().length) return null;
+    return this.board().flat().some(p => p?.color === this._turn) ? 'No moves left' : 'All pieces gone';
+  }
+
+  /** Only bishops that can never meet. */
+  isInsufficientMaterial() {
+    const all = this.board().flat().filter(Boolean);
+    const colors = side => new Set(all.filter(p => p.color === side).map(p => this.squareColor(p.square)));
+    const [white, black] = [colors('w'), colors('b')];
+    return all.every(p => p.type === 'b') && white.size === 1 && black.size === 1 && [...white][0] !== [...black][0];
+  }
+
+  _put(piece, square) {
+    this._kings[piece.color] = -1;   // chess.js allows only one
+    return super._put(piece, square);
+  }
+
+  _isKingAttacked() { return false; }
+
+  _moves({ piece, square } = {}) {
+    const moves = super._moves({ legal: false }).flatMap(m => (m.promotion === 'q' ? [m, { ...m, promotion: 'k' }] : [m]));
+    const captures = moves.filter(m => m.captured);
+    return (captures.length ? captures : moves)
+      .filter(m => (!piece || m.piece === piece) && (!square || m.from === index(square)));
   }
 }
 

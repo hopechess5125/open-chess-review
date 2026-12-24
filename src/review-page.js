@@ -3,7 +3,7 @@ import { Chessground } from './vendor/chessground.min.js';
 import { findBlockers, SITE_PATTERNS } from './core/guard.js';
 import { analysePositions } from './core/engine.js';
 import { buildReview, finalPosition, replay } from './core/review.js';
-import { copy, wonBy } from './core/boards.js';
+import { copy, lostBy, wonBy } from './core/boards.js';
 import { variantOf } from './core/variants.js';
 import { NAME, uciMove } from './core/tactics.js';
 import { formatScore } from './core/score.js';
@@ -340,7 +340,7 @@ function renderCoach() {
   const m = review.moves[ply - 1];
   const parts = [
     el('div', { class: 'verdict' }, badge(m.label), `${m.move.san}: ${LABELS[m.label].name}`,
-      el('span', { class: 'score' }, wonBy(m.after) ?? formatScore(m.whiteAfter))),
+      el('span', { class: 'score' }, wonBy(m.after) ?? lostBy(m.after) ?? formatScore(m.whiteAfter))),
     el('p', {}, m.text),
   ];
   const lineRow = (title, line) => el('div', { class: 'line' }, el('span', { class: 'dim' }, title),
@@ -349,7 +349,7 @@ function renderCoach() {
       onclick: () => { stopPlaying(); preview = { line, index }; draw(); },
     }, san)));
   if (m.afterShown.length) parts.push(lineRow(`After ${m.move.san}:`, m.afterShown));
-  if (m.bestShown.length && !wonBy(m.after)) parts.push(lineRow(m.afterShown.length ? 'Better:' : 'Best line:', m.bestShown));
+  if (m.bestShown.length && !wonBy(m.after) && !lostBy(m.after)) parts.push(lineRow(m.afterShown.length ? 'Better:' : 'Best line:', m.bestShown));
   if (preview) parts.push(el('div', { class: 'line' }, el('button', { onclick: () => { preview = null; draw(); } }, 'Back to game')));
   box.replaceChildren(...parts);
 }

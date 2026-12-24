@@ -1,5 +1,5 @@
 // Turns numbers and board facts into a move label.
-import { Atomic, Crazyhouse, KingOfTheHill, wonBy } from './boards.js';
+import { Antichess, Atomic, Crazyhouse, KingOfTheHill, wonBy } from './boards.js';
 import { VALUE, alreadyHanging, capturable, pieces, swing } from './tactics.js';
 
 export const LABELS = {
@@ -27,6 +27,7 @@ const FEW_PIECES = 4;         // a piece for a pawn is routine with this few pie
 const ALREADY_WINNING = 90;   // no Brilliant when an ordinary move also wins
 const STILL_FINE = 40;        // a Miss throws away a chance but does not lose
 const BLUNDERED = 15;         // the opponent's last move lost at least this much
+const REAL_CHOICE = 5;        // in Antichess, choosing between a few compulsory captures is not Great
 const PUNISHING_GAP = 5;      // the best answer to a blunder beats the next move by this much
 const COSTLY = 4;             // in Atomic and Crazyhouse giving up a knight or bishop is routine; this much is not
 const CLEARLY_BETTER = 60;    // the only winning move: at least this good after it...
@@ -39,6 +40,7 @@ const WORSE = 40;             // ...and below this with any other move
  * score = result of the move for the player who made it.
  */
 export function sacrificed(before, after, move, score) {
+  if (before instanceof Antichess) return null;   // giving pieces away is the whole idea
   if (before instanceof Atomic) {
     const cost = move.exploded ? -swing(move) : capturable(after).find(t => t.square === move.to)?.gain ?? 0;
     return cost >= COSTLY ? { type: move.piece, square: move.to } : null;
@@ -66,6 +68,7 @@ export function sacrificed(before, after, move, score) {
  */
 export function greatReason(m) {
   if (!m.isBest || m.secondWin === null || m.winAfter < STILL_FINE || wonBy(m.after)) return null;
+  if (m.before instanceof Antichess) return m.legalMoves >= REAL_CHOICE && m.winBefore - m.secondWin >= ONLY_MOVE_GAP ? 'only' : null;
   // Taking back is obvious, however bad the alternatives are.
   if (m.move.captured && m.previous?.captured && m.previous.to === m.move.to) return null;
   // So is moving an attacked piece to safety.

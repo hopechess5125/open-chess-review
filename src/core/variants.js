@@ -1,6 +1,6 @@
 // What differs between the kinds of chess: the board rules and the engine that judges them.
 import { Chess } from '../vendor/chess.js';
-import { Atomic, Chess960, Crazyhouse, KingOfTheHill, ThreeCheck } from './boards.js';
+import { Antichess, Atomic, Chess960, Crazyhouse, KingOfTheHill, ThreeCheck } from './boards.js';
 
 const STOCKFISH = { name: 'Stockfish 19', script: 'vendor/stockfish/stockfish-19-lite-single.js' };
 const FAIRY = { name: 'Fairy-Stockfish', script: 'vendor/fairy-stockfish/fairy-stockfish.js' };
@@ -13,6 +13,7 @@ export const VARIANTS = {
   threeCheck: { name: 'Three-check', Board: ThreeCheck, engine: FAIRY, options: { UCI_Variant: '3check' } },
   kingOfTheHill: { name: 'King of the Hill', Board: KingOfTheHill, engine: FAIRY, options: { UCI_Variant: 'kingofthehill' } },
   crazyhouse: { name: 'Crazyhouse', Board: Crazyhouse, engine: FAIRY, options: { UCI_Variant: 'crazyhouse' } },
+  antichess: { name: 'Antichess', Board: Antichess, engine: FAIRY, options: { UCI_Variant: 'antichess' } },
   atomic: { name: 'Atomic', Board: Atomic, engine: FAIRY, options: { UCI_Variant: 'atomic' }, book: 'data/atomic-openings.json' },
 };
 

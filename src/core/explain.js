@@ -6,7 +6,7 @@ import {
 } from './tactics.js';
 import { greatReason } from './classify.js';
 import { formatScore, negate } from './score.js';
-import { Atomic, Chess960, Crazyhouse, KingOfTheHill, ThreeCheck, copy, wonBy } from './boards.js';
+import { Antichess, Atomic, Chess960, Crazyhouse, KingOfTheHill, ThreeCheck, copy, lostBy, wonBy } from './boards.js';
 
 export const SIDE = { w: 'White', b: 'Black' };
 const poss = c => `${SIDE[c]}'s`;
@@ -116,6 +116,61 @@ function atomicStrength(before, after, move, profit) {
   return positional(before, after, move) || (after.inCheck() ? 'gives check and forces a reply' : null);
 }
 
+/** Antichess: how many captures in a row the rules make a side play at the start of a line. */
+function capturesInARow(board, line, color) {
+  const chess = copy(board);
+  let n = 0;
+  for (const uci of line) {
+    let m;
+    try { m = chess.move(uciMove(uci)); } catch { break; }
+    if (m.color !== color) continue;
+    if (!m.captured) break;
+    n++;
+  }
+  return n;
+}
+
+const times = n => (n === 2 ? 'twice' : `${n} times`);
+
+/** Antichess: losing pieces is the goal and captures are compulsory, so no reason of normal chess applies. */
+function antichessStrength(before, after, move, line, score) {
+  const us = SIDE[move.color];
+  const them = SIDE[other(move.color)];
+  const end = lostBy(after);
+  if (end) return `${end === 'All pieces gone' ? `takes ${them}'s last piece` : `leaves ${them} without a move`}, so ${them} wins`;
+
+  const replies = after.moves({ verbose: true });
+  const lastOne = replies.every(r => lostBy(playedOn(after, r)));
+  if (lastOne) return `leaves ${them} no choice but to end the game, and ${us} wins`;
+  const run = capturesInARow(after, line.slice(1), other(move.color));
+  const chain = run > 1 ? `, and ${them} has to take ${times(run)} in a row` : '';
+  if (score.mate > 0) return `forces a win in ${score.mate}${chain}`;
+  if (move.promotion) return `promotes to a ${NAME[move.promotion]}`;
+
+  if (replies[0].captured) {
+    const targets = [...new Set(replies.map(r => r.to))];
+    if (targets.length > 1) return `makes ${them} choose between ${COUNT[replies.length] ?? replies.length} captures${chain}`;
+    const [{ captured, to, flags }] = replies;
+    return `forces ${them} to take the ${NAME[captured]}${flags.includes('e') ? '' : ` on ${to}`}${run > 1 ? `, the first of ${run} captures in a row` : ''}`;
+  }
+  if (move.captured) return `takes the ${NAME[move.captured]} on ${move.to} and leaves ${them} nothing to take`;
+  return null;
+}
+
+/** Antichess: {cause, text} for a weak move, or null. */
+function antichessFlaw({ before, after, move, reply, afterLine, bestUci, score, bestScore }) {
+  const us = SIDE[move.color];
+  const run = reply ? capturesInARow(after, afterLine, move.color) : 0;
+  const chain = run > 1 ? `, and ${us} has to take ${times(run)} in a row` : '';
+  if (score.mate < 0 && !(bestScore.mate < 0)) {
+    return flaw('reply', `allows a forced win in ${-score.mate}${reply ? `, starting with ${reply.san}` : ''}${chain}`);
+  }
+  if (bestScore.mate > 0 && !(score.mate > 0)) return flaw('chance', `lets a forced win in ${bestScore.mate} slip away`);
+  if (chain) return flaw('reply', `allows ${reply.san}${chain}`);
+  if (move.captured && before.moves().length > 1) return flaw('chance', 'picks the wrong capture');
+  return null;
+}
+
 /** A checkmate the side to move could play right now, "Q@h7#"; null when there is none. */
 const mateNow = chess => chess?.moves().find(s => s.endsWith('#')) ?? null;
 
@@ -166,6 +221,7 @@ export function strengths(before, uci, line, score, previous) {
   const move = after.move(uciMove(uci));
   const us = move.color;
   const them = other(us);
+  if (before instanceof Antichess) return antichessStrength(before, after, move, line, score);
 
   const win = wonBy(after);
   if (win) return move.drop ? `drops a ${NAME[move.piece]} with checkmate` : WINS[win];
@@ -285,6 +341,7 @@ const flaw = (cause, text) => (text ? { cause, text } : null);
  * move's name; the cause is one of the keys of CAUSES in improve.js.
  */
 export function weaknesses(m) {
+  if (m.before instanceof Antichess) return antichessFlaw(m);
   const { move, reply, afterLine, bestLine, bestScore, score } = m;
   const us = move.color;
   const them = other(us);
@@ -353,7 +410,7 @@ function quietFlaw(m, swing) {
   const answer = strengths(m.after, uciOf(reply), m.afterLine, negate(m.score), move);
   return answer
     ? `lets ${SIDE[other(move.color)]} answer with ${reply.san}, which ${answer} (${swing})`
-    : `loses no material right away, but ${reply.san} is a good answer and ${swing}`;
+    : `${m.before instanceof Antichess ? 'does not lose at once' : 'loses no material right away'}, but ${reply.san} is a good answer and ${swing}`;
 }
 
 function hangingText(m, hit, them) {

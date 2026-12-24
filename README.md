@@ -3,7 +3,7 @@
 Free, unlimited game reviews with explanations for **finished** games on lichess.org and chess.com.
 Chrome and Firefox. No AI, no server: Stockfish runs on your own computer, and every sentence comes from fixed rules.
 
-On Lichess it also reviews **Chess960**, **Three-check**, **King of the Hill**, **Atomic** and **Crazyhouse**. Other variants, and variants on Chess.com, are not supported yet.
+On Lichess it also reviews **Chess960**, **Three-check**, **King of the Hill**, **Atomic**, **Crazyhouse** and **Antichess**. Other variants, and variants on Chess.com, are not supported yet.
 
 ## Install for testing
 
@@ -35,7 +35,7 @@ Keys: `←` `→` `Home` `End`, `K` for the next key moment and `F` to review fr
 
 ## Variants
 
-- Chess960 uses the normal Stockfish. Three-check, King of the Hill, Atomic and Crazyhouse use Fairy-Stockfish, which knows their rules.
+- Chess960 uses the normal Stockfish. Three-check, King of the Hill, Atomic, Crazyhouse and Antichess use Fairy-Stockfish, which knows their rules.
 - Winning chances use the same formula as normal chess, as Lichess does. In real Three-check and King of the Hill games an
   advantage is worth less than the formula says, so the labels there are on the strict side.
 - Explanations know the extra ways to win: a second or third check, and a king that can reach the center.
@@ -43,6 +43,8 @@ Keys: `←` `→` `Home` `End`, `K` for the next key moment and `F` to review fr
   protecting. A Brilliant move must give up clearly more than usual, because every capture costs the capturing piece.
 - Crazyhouse shows the pieces in hand and explains drops: checkmates they threaten, checks they cannot block, and trades
   that hand the opponent a piece to drop. Brilliant is as strict there as in Atomic.
+- Antichess explains compulsory captures: what a move makes the opponent take, and how many times in a row. It has no
+  Brilliant, because giving pieces away is the goal there.
 - Atomic opening moves count as Book when strong players on Lichess often play them and its analysis does not call them mistakes.
   `scripts/atomic-book.mjs` makes that list from the Lichess database.
 

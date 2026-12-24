@@ -1,5 +1,5 @@
 // Combines moves and engine results into a finished review.
-import { copy, wonBy } from './boards.js';
+import { copy, lostBy, wonBy } from './boards.js';
 import { variantOf } from './variants.js';
 import { LABELS, classify, sacrificed } from './classify.js';
 import { WEAK, explain, weaknesses } from './explain.js';
@@ -25,6 +25,7 @@ export function replay(game) {
 /** Result for positions where the game is already over; null when the engine is needed. */
 export function finalPosition(chess) {
   if (wonBy(chess)) return { lines: [{ mate: 0, pv: [] }] };
+  if (lostBy(chess)) return { lines: [{ mate: 1, pv: [] }] };
   if (chess.isStalemate() || chess.isInsufficientMaterial()) return { lines: [{ cp: 0, pv: [] }] };
   return null;
 }
