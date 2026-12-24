@@ -6,6 +6,7 @@ import { buildReview, finalPosition, replay } from './core/review.js';
 import { formatScore } from './core/score.js';
 import { LABELS } from './core/classify.js';
 import { nextKeyMoment } from './core/key-moments.js';
+import { CAUSES, MIN_GAMES, addRecord, gameRecord, lessons, phaseOf, trends } from './core/improve.js';
 
 const { parseUrl } = globalThis.OCR_SITES;
 const $ = id => document.getElementById(id);
@@ -35,6 +36,8 @@ const badge = (label, small) =>
 let game, played, openings, board;
 let evals = [];
 let review = null;
+let me = 'w';              // the side whose games are saved
+let history = {};          // saved counts per player
 let ply = 0;
 let preview = null;        // {fens, sans, index} while looking at the engine's line
 let orientation = 'white';
@@ -97,7 +100,10 @@ async function analyse() {
       onResult: (i, r) => { evals[i] = r; progress(); },
     });
     if (!finished || run !== mine) return;
-    review = buildReview(played, evals, openings);
+    const built = buildReview(played, evals, openings);
+    await remember(built);
+    if (run !== mine) return;
+    review = built;
     $('progress').hidden = true;
     renderReview();
   } catch (e) {
@@ -105,6 +111,31 @@ async function analyse() {
     $('progress-text').textContent = `The analysis failed: ${e.message}`;
     console.error(e);
   }
+}
+
+const historyKey = c => `${game.site}:${sideName(c).toLowerCase()}`;
+const isAnonymous = c => game.site === 'lichess' && sideName(c) === 'Anonymous';
+
+/** Saves this game's counts for the player; a storage problem must not cost the user the review. */
+async function remember(built) {
+  try {
+    await navigator.locks.request('history', async () => {
+      history = (await chrome.storage.local.get('history')).history || {};
+      // Lichess links do not say which side you played, so a player with saved games comes first.
+      const saved = c => history[historyKey(c)]?.length || 0;
+      const [bottom, top] = game.orientation === 'black' ? ['b', 'w'] : ['w', 'b'];
+      me = saved(top) > saved(bottom) ? top : bottom;
+      if (isAnonymous(me)) return;
+      history = { ...history, [historyKey(me)]: addRecord(history[historyKey(me)] || [], gameRecord(built, me, game.id)) };
+      await chrome.storage.local.set({ history });
+    });
+  } catch (e) { console.error('The history could not be saved', e); }
+}
+
+async function clearHistory() {
+  await navigator.locks.request('history', () => chrome.storage.local.remove('history'));
+  history = {};
+  renderReport();
 }
 
 function restart() {
@@ -167,6 +198,48 @@ function renderMoves() {
   box.replaceChildren(...rows);
 }
 
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+function renderLessons(us) {
+  const groups = lessons(review, us);
+  const moves = groups.flatMap(g => g.moves);
+  const phases = ms => ['Opening', 'Middlegame', 'Endgame'].map(p => [p, ms.filter(m => phaseOf(review, m.ply) === p).length])
+    .filter(([, n]) => n).map(([p, n]) => `${p} ${n}`).join(', ');
+  return el('section', { id: 'lessons' },
+    el('h2', {}, us === me ? 'What you can improve' : `What ${sideName(us)} can improve`),
+    ...(groups.length ? groups.map(({ cause, moves: ms }) => el('div', { class: `lesson${cause === 'quiet' ? ' unclear' : ''}` },
+      el('h3', {}, CAUSES[cause].name),
+      el('p', { class: 'dim' }, `${CAUSES[cause].tip}${cause === 'quiet' ? ` (${phases(ms)})` : ''}`),
+      el('div', { class: 'jumps' }, ...ms.map(m => el('button', { onclick: () => go(m.ply), 'aria-label': `Go to ${m.move.san}, ${LABELS[m.label].name}` },
+        badge(m.label, true), `${m.before.moveNumber()}${m.move.color === 'w' ? '.' : '…'} ${m.move.san}`)))))
+      : [el('p', { class: 'dim' }, 'No mistakes, misses or blunders in this game.')]),
+    ...(moves.length > 1 ? [el('p', { class: 'dim' }, `By phase: ${phases(moves)}`)] : []));
+}
+
+function renderHistory(us) {
+  const records = history[historyKey(us)] || [];
+  if (!records.length) return [];
+  const t = trends(records);
+  const clear = el('button', { class: 'quiet', onclick: () => {
+    if (clear.dataset.sure) { clearHistory(); return; }
+    clear.dataset.sure = '1';
+    clear.textContent = 'Click again to delete all saved history';
+  } }, 'Clear history');
+  const most = t && Math.max(...t.causes.map(c => c.count), 1);
+  const body = !t ? [el('p', { class: 'dim' }, `Patterns appear after ${MIN_GAMES} reviewed games. ${plural(records.length, 'game')} so far.`)] : [
+    el('p', { class: 'dim' }, `${plural(t.total, 'serious mistake')} in the last ${t.games} games reviewed.`),
+    ...t.causes.map(({ cause, count }) => el('div', { class: `bar${cause === 'quiet' ? ' unclear' : ''}` },
+      el('span', {}, CAUSES[cause].name), el('b', {}, String(count)),
+      el('i', { style: `width:${(100 * count) / most}%`, 'aria-hidden': 'true' }))),
+    ...(t.ahead ? [el('p', {}, `${t.ahead} of ${t.total} came when the game was already going well (70% or better).`)] : []),
+    el('table', {}, el('tr', {}, el('th', { class: 'label', scope: 'col' }, 'Serious mistakes'), el('th', { scope: 'col' }, 'Count'), el('th', { scope: 'col' }, 'Of moves')),
+      ...t.phases.filter(p => p.moves).map(p => el('tr', {}, el('th', { class: 'label', scope: 'row' }, `${p.name}${p.name === t.weakest ? ' (weakest)' : ''}`),
+        el('td', {}, String(p.mistakes)), el('td', {}, percent(p.rate))))),
+  ];
+  return [el('section', { id: 'history' }, el('h2', {}, us === me ? 'Your recent games' : `${sideName(us)}: recent games`), ...body,
+    el('p', { class: 'dim' }, 'Saved only in this browser. ', clear))];
+}
+
 function renderReport() {
   // Your side comes first, matching the bottom of the board.
   const [us, them] = orientation === 'white' ? ['w', 'b'] : ['b', 'w'];
@@ -184,6 +257,8 @@ function renderReport() {
     el('table', {}, head('By phase'), ...review.phases.map(p => (p.accuracy
       ? row([p.name], [us, them].map(c => percent(p.accuracy[c])))
       : row([p.name], ['–', '–'], 'none')))),
+    renderLessons(us),
+    ...renderHistory(us),
     el('table', {}, head('Moves'), ...Object.keys(LABELS).map(l => {
       const cells = [us, them].map(c => review.counts[c][l]);
       return row([badge(l, true), LABELS[l].name], cells, cells.some(Boolean) ? '' : 'none');

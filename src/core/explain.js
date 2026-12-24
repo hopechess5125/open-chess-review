@@ -138,18 +138,23 @@ function positional(before, after, move) {
   return null;
 }
 
-/** Why a move is weak, as a phrase that follows the move's name; null when unclear. */
-function weaknesses(m) {
+const flaw = (cause, text) => (text ? { cause, text } : null);
+
+/**
+ * Why a move is weak: {cause, text}, or null when unclear. The text follows the
+ * move's name; the cause is one of the keys of CAUSES in improve.js.
+ */
+export function weaknesses(m) {
   const { move, reply, afterLine, bestLine, bestScore, score } = m;
   const us = move.color;
   const them = other(us);
   const { before, after } = m;
 
   if (score.mate < 0 && !(bestScore.mate < 0)) {
-    return `allows a forced checkmate in ${-score.mate}${reply ? `, starting with ${reply.san}` : ''}`;
+    return flaw('reply', `allows a forced checkmate in ${-score.mate}${reply ? `, starting with ${reply.san}` : ''}`);
   }
   if (bestScore.mate > 0 && !(score.mate > 0)) {
-    return `lets a forced checkmate in ${bestScore.mate} slip away`;
+    return flaw('chance', `lets a forced checkmate in ${bestScore.mate} slip away`);
   }
 
   const played = settledLine(m.fenBefore, [m.uci, ...afterLine], us, score);
@@ -158,20 +163,20 @@ function weaknesses(m) {
 
   if (reply && costs) {
     const hit = capturable(after).find(t => t.square === reply.to);
-    if (hit) return hangingText(m, hit, them);
+    if (hit) return flaw('loose', hangingText(m, hit, them));
     const why = strengths(m.fenAfter, reply.from + reply.to + (reply.promotion || ''), afterLine, negate(score), move);
-    if (why) return `allows ${reply.san}, which ${why}`;
+    if (why) return flaw('reply', `allows ${reply.san}, which ${why}`);
     const { up, down } = cancelTrades(played.lost, played.won);
     if (up.length) {
-      return `loses ${describePieces(up)}${down.length ? ` for ${describePieces(down)}` : ''} after ${played.sans.slice(1, 5).join(' ')}`;
+      return flaw('reply', `loses ${describePieces(up)}${down.length ? ` for ${describePieces(down)}` : ''} after ${played.sans.slice(1, 5).join(' ')}`);
     }
   }
-  if (move.captured && m.bestUci.slice(2, 4) === move.to) return `captures on ${move.to} with the wrong piece`;
+  if (move.captured && m.bestUci.slice(2, 4) === move.to) return flaw('chance', `captures on ${move.to} with the wrong piece`);
   if (ideal.net >= 1 && ideal.net > played.net) {
     const missed = gains(ideal);
-    if (missed) return `misses the chance to win ${missed}`;
+    if (missed) return flaw('chance', `misses the chance to win ${missed}`);
   }
-  return positionalWeakness(before, after, move);
+  return flaw('safety', positionalWeakness(before, after, move));
 }
 
 /** No clear flaw on the board: say what the opponent gets to do about it. */
@@ -234,7 +239,7 @@ function positionalWeakness(before, after, move) {
   return null;
 }
 
-const WEAK = new Set(['inaccuracy', 'mistake', 'miss', 'blunder']);
+export const WEAK = new Set(['inaccuracy', 'mistake', 'miss', 'blunder']);
 
 /** One or two sentences for a reviewed move. */
 export function explain(m) {
@@ -258,12 +263,11 @@ export function explain(m) {
   const bestLine = m.bestLineSan.slice(0, 4).join(' ');
 
   if (WEAK.has(m.label)) {
-    const flaw = weaknesses(m);
     const slip = m.label === 'miss' ? `${SIDE[other(m.move.color)]} had just slipped up. ` : '';
     const reason = bestWhy();
     const better = reason && reason !== why() ? `${m.bestSan} was stronger: it ${reason}.`
       : `${m.bestSan} was stronger, for example ${bestLine}.`;
-    return `${slip}${san} ${flaw || quietFlaw(m, swing)}. ${better}`;
+    return `${slip}${san} ${m.flaw?.text ?? quietFlaw(m, swing)}. ${better}`;
   }
 
   const reason = why();

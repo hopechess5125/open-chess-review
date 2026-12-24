@@ -1,7 +1,7 @@
 // Combines moves and engine results into a finished review.
 import { Chess } from '../vendor/chess.js';
 import { LABELS, classify, sacrificed } from './classify.js';
-import { explain } from './explain.js';
+import { WEAK, explain, weaknesses } from './explain.js';
 import { gameAccuracy, negate, winPercent } from './score.js';
 import { uciMove } from './tactics.js';
 import { phaseAccuracy } from './phases.js';
@@ -78,6 +78,7 @@ export function buildReview({ fens, moves }, evals, openings) {
     };
     m.label = classify(m);
     m.sacrifice = m.label === 'brilliant' ? sacrificed(before, after, move) : null;
+    m.flaw = WEAK.has(m.label) ? weaknesses(m) : null;
     m.text = explain(m);
     reviewed.push(m);
   });

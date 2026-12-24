@@ -30,6 +30,14 @@ Keys: `←` `→` `Home` `End`, `K` for the next key moment and `F` to flip the 
 - Brilliant, Great and Miss: our own approximation, checked against games with known Chess.com labels at Standard depth. Chess.com does not publish its exact rules and also adjusts
   for rating, so labels will be similar to theirs, not identical.
 
+## What you can improve
+
+- Every Mistake, Miss and Blunder gets one cause, taken from the same rule that wrote its explanation.
+  When no rule applies, the report says so instead of guessing.
+- After 5 reviewed games it also shows what your last 30 have in common.
+- For this, the game number and the number of mistakes per cause and phase are saved per player name, only in your browser.
+  **Clear history** deletes all of it.
+
 ## Development
 
 ```
