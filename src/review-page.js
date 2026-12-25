@@ -4,8 +4,9 @@ import { findBlockers, SITE_PATTERNS } from './core/guard.js';
 import { analysePositions } from './core/engine.js';
 import { buildReview, finalPosition, replay } from './core/review.js';
 import { copy, lostBy, wonBy } from './core/boards.js';
-import { DEFAULT_DEPTH, levelFor, levelsOf, variantOf } from './core/variants.js';
+import { DEFAULT_LEVEL, SLOW_COMPUTER, levelFor, levelsOf, variantOf } from './core/variants.js';
 import { NAME, uciMove } from './core/tactics.js';
+import { deepen } from './core/critical.js';
 import { DECIDE_MS, PATIENCE_MS, projectedMs, roughly, sampleFirst } from './core/speed.js';
 import { formatScore, negate, winPercent } from './core/score.js';
 import { LABELS } from './core/classify.js';
@@ -47,7 +48,9 @@ let preview = null;        // {line, index} while looking at one of the engine's
 let lineScores = new Map(); // FEN -> White's score, for the positions of those lines
 let judging = null;        // {line, abort} while the engine looks at a line
 let orientation = 'white';
-let level;                 // how deep the engine looks: {name, depth, nodes}
+let level;                 // how deep the engine looks, see core/variants.js
+let deeper = new Map();    // position index -> result of the second, deeper search
+let spent = 0;             // milliseconds of analysis for this review so far
 let chosen = false;        // the user picked the depth, so it is never changed for them
 let player = null;         // timer while playing to the next key moment
 
@@ -128,7 +131,7 @@ async function analyse() {
   const todo = played.fens.map((fen, index) => ({ fen, index })).filter(j => !evals[j.index]);
   // Unless the user chose the depth, the first positions show whether this computer is fast enough for it.
   const sample = Math.max(3, WORKERS);
-  let timing = !chosen && level !== levelsOf(variant)[0];
+  let timing = !chosen && level.id !== levelsOf(variant)[0].id;
   const jobs = timing ? sampleFirst(todo, sample) : todo;
   const started = performance.now();
   let done = 0;
@@ -157,8 +160,11 @@ async function analyse() {
         if (++done >= sample && done < jobs.length) checkSpeed();
       },
     });
+    spent += performance.now() - started;
     if (!finished || run !== mine) return;
-    const built = buildReview(played, evals, openings);
+    const best = level.critical ? await searchCritical(mine) : evals;
+    if (run !== mine) return;
+    const built = buildReview(played, best, openings);
     await remember(built);
     if (run !== mine) return;
     review = built;
@@ -169,6 +175,32 @@ async function analyse() {
     $('progress-text').textContent = `The analysis failed: ${e.message}`;
     console.error(e);
   }
+}
+
+/** Searches the critical positions again; on a slow computer only for as long as the user's patience lasts. */
+async function searchCritical(mine) {
+  const started = performance.now();
+  const best = await deepen({
+    played, evals, openings, deeper,
+    search: async jobs => {
+      const left = level.hurry ? PATIENCE_MS - spent - (performance.now() - started) : null;
+      if (left !== null && left <= 0) return false;
+      const progress = done => {
+        $('bar').value = done / jobs.length;
+        $('progress-text').textContent = `Looking deeper at critical position ${done} of ${jobs.length}…`;
+      };
+      progress(0);
+      let done = 0;
+      return analysePositions(jobs, {
+        ...level.critical, workers: WORKERS,
+        signal: left === null ? mine.signal : AbortSignal.any([mine.signal, AbortSignal.timeout(left)]),
+        createWorker: () => new Worker(variant.engine.script), options: variant.options,
+        onResult: (i, r) => { deeper.set(i, r); progress(++done); },
+      });
+    },
+  });
+  spent += performance.now() - started;
+  return best;
 }
 
 // Each variant has its own habits, so its games are counted apart.
@@ -200,11 +232,11 @@ async function clearHistory() {
 /** Starts the review again at the quickest level, and says why. */
 function useFast(expectedMs) {
   const slow = level.name;
-  [level] = levelsOf(variant);
-  $('depth').value = String(level.depth);
+  level = SLOW_COMPUTER;
+  $('depth').value = String(level.id);
   $('depth-note').textContent = `Using ${level.name}, because ${slow} would take ${roughly(expectedMs)} on this computer. You can still choose it above.`;
   $('depth-note').hidden = false;
-  restart();
+  restart();   // the stopped attempt still adds its time to `spent`: the user has been waiting
 }
 
 function restart() {
@@ -213,6 +245,8 @@ function restart() {
   review = null;
   preview = null;
   lineScores = new Map();
+  deeper = new Map();
+  spent = 0;
   evals = played.boards.map(finalPosition);
   for (const id of ['coach', 'graph', 'summary']) $(id).hidden = true;
   $('report-wait').hidden = false;
@@ -552,14 +586,14 @@ function bindControls() {
     e.preventDefault();
     actions[keys[e.key]]();
   });
-  $('depth').append(...levelsOf(variant).map(l => el('option', { value: l.depth }, l.name)));
-  $('depth').value = String(level.depth);
+  $('depth').append(...levelsOf(variant).map(l => el('option', { value: l.id }, l.name)));
+  $('depth').value = String(level.id);
   $('depth').addEventListener('change', e => {
     level = levelFor(variant, Number(e.target.value));
     chosen = true;
     $('depth-note').hidden = true;
     e.target.blur();   // so the arrow keys step through moves again
-    chrome.storage.local.set({ depth: level.depth });
+    chrome.storage.local.set({ level: level.id });
     restart();
   });
 }
@@ -575,9 +609,9 @@ async function start() {
   variant = variantOf(game);
   played = replay(game);
   openings = variant.book ? await (await fetch(variant.book)).json() : {};
-  const { depth } = await chrome.storage.local.get('depth');
-  chosen = depth !== undefined;
-  level = levelFor(variant, depth ?? DEFAULT_DEPTH);
+  const saved = await chrome.storage.local.get('level');
+  chosen = saved.level !== undefined;
+  level = levelFor(variant, saved.level ?? DEFAULT_LEVEL);
   orientation = game.orientation;
   document.title = `${game.white.name} vs ${game.black.name} · Game review`;
   if (game.variant !== 'standard') document.querySelector('h1').textContent = `${variant.name} review`;

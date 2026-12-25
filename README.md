@@ -15,9 +15,11 @@ On Lichess it also reviews every variant: **Chess960**, **Three-check**, **King 
 Reload any Lichess or Chess.com tabs that were already open. Then open a finished game and click **Review game** (bottom right).
 Keys: `←` `→` `Home` `End`, `K` for the next key moment and `F` to review from the other player's side.
 Key moments and the dots on the graph are those of the side being reviewed.
-Depth sets how far the engine looks: Fast (14), Standard (18, the default), Deep (20) and, for standard chess only, Very deep (22).
+Depth sets how far the engine looks: Fast (14), Standard (18, the default), Deep (18, then 22 for the critical
+positions) and, for standard chess only, Very deep (22 everywhere). Critical positions are those around costly, Brilliant, Great and
+missed moves.
 Variants that use Fairy-Stockfish have Fast and Standard. Until you choose a depth yourself, a review that would take more than
-about a minute on your computer uses Fast.
+about a minute on your computer uses Fast, and looks at critical positions at Standard depth for the rest of that minute.
 Click a move in one of the engine's lines to see it on the board; the evaluation bar follows the line.
 
 ## Fair play

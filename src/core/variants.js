@@ -5,13 +5,17 @@ import { Antichess, Atomic, Chess960, Crazyhouse, Horde, KingOfTheHill, RacingKi
 const STOCKFISH = { name: 'Stockfish 19', script: 'vendor/stockfish/stockfish-19-lite-single.js' };
 const FAIRY = { name: 'Fairy-Stockfish', script: 'vendor/fairy-stockfish/fairy-stockfish.js' };
 
-// How far the engine looks ahead. Fairy-Stockfish hits the node limit before depth 20, and a higher
-// limit costs a lot of time for little, so its variants stop at Standard.
-const FAST = { name: 'Fast', depth: 14 };
-const STANDARD = { name: 'Standard', depth: 18 };
-const DEEP = { name: 'Deep', depth: 20 };
-const VERY_DEEP = { name: 'Very deep', depth: 22, nodes: 8000000 };
-export const DEFAULT_DEPTH = STANDARD.depth;
+// How far the engine looks ahead; critical = the second search of the critical positions.
+// id = what is saved as the user's choice; a higher one is a slower, better review.
+// Fairy-Stockfish hits the node limit before depth 20, and a higher limit costs a lot of time for
+// little, so its variants stop at Standard.
+const VERY_DEEP = { id: 22, name: 'Very deep', depth: 22, nodes: 8000000 };
+const STANDARD = { id: 18, name: 'Standard', depth: 18 };
+const DEEP = { ...STANDARD, id: 20, name: 'Deep', critical: { depth: VERY_DEEP.depth, nodes: VERY_DEEP.nodes } };
+const FAST = { id: 14, name: 'Fast', depth: 14 };
+export const DEFAULT_LEVEL = STANDARD.id;
+/** For computers too slow for Standard: Fast, then critical positions at Standard depth while time allows. */
+export const SLOW_COMPUTER = { ...FAST, critical: { depth: STANDARD.depth }, hurry: true };
 
 // Keys are Lichess' own names. options = UCI options set once per engine;
 // book = the file with known opening positions, when there is one;
@@ -32,7 +36,7 @@ export const VARIANTS = {
 export const levelsOf = variant => (variant.engine === FAIRY ? [FAST, STANDARD]
   : [FAST, STANDARD, DEEP, ...(variant === VARIANTS.standard ? [VERY_DEEP] : [])]);
 
-/** The level for a chosen depth, or the deepest one below it when this variant does not go that far. */
-export const levelFor = (variant, depth) => levelsOf(variant).findLast(l => l.depth <= depth) ?? FAST;
+/** The level the user chose, or the deepest one below it when this variant does not go that far. */
+export const levelFor = (variant, id) => levelsOf(variant).findLast(l => l.id <= id) ?? FAST;
 
 export const variantOf = ({ variant = 'standard' }) => VARIANTS[variant];
