@@ -1,8 +1,9 @@
 // Runs on lichess.org and chess.com. Adds one Review button to finished games (and nothing at all to any other page) and
 // tells the review page whether this tab holds a live game. Never touches the board.
 (() => {
-  const { parseUrl, fetchGame, boardSide } = globalThis.OCR_SITES;
+  const { parseUrl, fetchGame, boardSide, showsResult } = globalThis.OCR_SITES;
   const RECHECK_MS = 15000;
+  const RESULT_RECHECK_MS = 3000;   // while the page shows a result that the site's data does not confirm yet
   const REUSE_MS = 8000;
 
   let key = null;      // which game this tab is on
@@ -64,8 +65,10 @@
   let lastTick = 0;
   async function tick() {
     const urlChanged = location.href !== lastHref;
-    const due = !document.hidden && result?.state !== 'finished' && Date.now() - lastTick > RECHECK_MS;
+    const over = result?.state === 'live' && showsResult(parseUrl(location.href), document);
+    const due = !document.hidden && result?.state !== 'finished' && Date.now() - lastTick > (over ? RESULT_RECHECK_MS : RECHECK_MS);
     if (!urlChanged && !due) return;
+    checkedAt = 0;   // time to ask again, not to repeat the last answer
     if (urlChanged) hideButton();
     lastHref = location.href;
     lastTick = Date.now();

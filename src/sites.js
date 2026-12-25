@@ -150,13 +150,18 @@
     };
   }
 
-  async function fetchGame(ref) {
+  /** Whether Lichess shows a result on the page. Only a hint to ask now: readGame decides whether the game is over. */
+  const showsResult = (ref, doc) => ref?.site === 'lichess' && Boolean(doc.querySelector('.result-wrap'));
+
+  async function fetchGame(ref, timeoutMs = 10000) {
+    const signal = AbortSignal.timeout(timeoutMs);   // a request can hang forever, e.g. when the connection drops
     try {
       for (const candidate of candidates(ref)) {
         const res = await fetch(gameApiUrl(candidate), {
           headers: { Accept: 'application/json' },
           credentials: 'same-origin',
           cache: 'no-store',
+          signal,
         });
         if (res.status === 404) continue;
         if (!res.ok) return { state: 'unknown', reason: `The site answered with error ${res.status}` };
@@ -166,9 +171,9 @@
       if (ref.site === 'lichess') return { state: 'none' };
       return { state: 'unknown', reason: 'Chess.com does not share this game. It may still be running, or be a guest game' };
     } catch {
-      return { state: 'unknown', reason: 'Could not read the game from the site' };
+      return { state: 'unknown', reason: signal.aborted ? 'The site took too long to answer' : 'Could not read the game from the site' };
     }
   }
 
-  globalThis.OCR_SITES = { parseUrl, readGame, decodeTcn, fetchGame, candidates, boardSide };
+  globalThis.OCR_SITES = { parseUrl, readGame, decodeTcn, fetchGame, candidates, boardSide, showsResult };
 })();
