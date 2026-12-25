@@ -6,7 +6,7 @@ import { buildReview, finalPosition, replay } from './core/review.js';
 import { copy, lostBy, wonBy } from './core/boards.js';
 import { variantOf } from './core/variants.js';
 import { NAME, uciMove } from './core/tactics.js';
-import { formatScore } from './core/score.js';
+import { formatScore, negate, winPercent } from './core/score.js';
 import { LABELS } from './core/classify.js';
 import { nextKeyMoment } from './core/key-moments.js';
 import { CAUSES, MIN_GAMES, addRecord, gameRecord, lessons, phaseOf, trends } from './core/improve.js';
@@ -43,6 +43,8 @@ let me = 'w';              // the side whose games are saved
 let history = {};          // saved counts per player
 let ply = 0;
 let preview = null;        // {line, index} while looking at one of the engine's lines
+let lineScores = new Map(); // FEN -> White's score, for the positions of those lines
+let judging = null;        // {line, abort} while the engine looks at a line
 let orientation = 'white';
 let depth = 14;
 let player = null;         // timer while playing to the next key moment
@@ -52,7 +54,8 @@ let player = null;         // timer while playing to the next key moment
 let run = null;            // AbortController of the running analysis
 let guardTurn = 0;
 
-function stopEngine() { run?.abort(); run = null; }
+function stopJudging() { judging?.abort.abort(); judging = null; }
+function stopEngine() { run?.abort(); run = null; stopJudging(); }
 
 async function guard() {
   const turn = ++guardTurn;
@@ -64,7 +67,8 @@ async function guard() {
     showBlocked(blockers);
   } else {
     $('blocked').hidden = true;
-    if (!review && !run) analyse();
+    if (review) judgeLine();
+    else if (!run) analyse();
   }
 }
 
@@ -83,6 +87,36 @@ function showBlocked(blockers) {
   $('blocked-tabs').replaceChildren(...blockers.map(b => (b.kind === 'permission'
     ? el('button', { onclick: () => chrome.permissions.request({ origins: SITE_PATTERNS }).then(guard) }, 'Allow access')
     : b.tabId === undefined ? '' : el('button', { onclick: () => chrome.tabs.update(b.tabId, { active: true }) }, `Go to: ${b.title || 'game tab'}`))));
+}
+
+/** Scores every position of the line being looked at, for the evaluation bar. Only called by guard(). */
+async function judgeLine() {
+  const line = preview?.line;
+  if (!line || judging) return;
+  const keep = (fen, { lines: [top] }) => {
+    const score = top.mate !== undefined ? { mate: top.mate } : { cp: top.cp };
+    lineScores.set(fen, fen.split(' ')[1] === 'w' ? score : negate(score));
+  };
+  const jobs = [];
+  // The position on the board first, then the rest of the line.
+  for (const { fen } of [line[preview.index], ...line]) {
+    if (lineScores.has(fen) || jobs.some(j => j.fen === fen)) continue;
+    const inGame = played.fens.indexOf(fen);
+    const known = inGame >= 0 ? evals[inGame] : finalPosition(copy(played.boards[0], fen));
+    if (known) keep(fen, known); else jobs.push({ fen, index: jobs.length });
+  }
+  draw();
+  if (!jobs.length) return;
+  const mine = { line, abort: new AbortController() };
+  judging = mine;
+  try {
+    await analysePositions(jobs, {
+      depth, workers: WORKERS, signal: mine.abort.signal,
+      createWorker: () => new Worker(variant.engine.script), options: variant.options,
+      onResult: (i, r) => { keep(jobs[i].fen, r); draw(); },
+    });
+  } catch (e) { console.error('The line could not be evaluated', e); }
+  if (judging === mine) judging = null;
 }
 
 async function analyse() {
@@ -147,6 +181,7 @@ function restart() {
   stopEngine();
   review = null;
   preview = null;
+  lineScores = new Map();
   evals = played.boards.map(finalPosition);
   for (const id of ['coach', 'graph', 'summary']) $(id).hidden = true;
   $('report-wait').hidden = false;
@@ -349,7 +384,7 @@ function renderCoach() {
   const lineRow = (title, line) => el('div', { class: 'line' }, el('span', { class: 'dim' }, title),
     ...line.map(({ san }, index) => el('button', {
       class: preview?.line === line && preview.index === index ? 'on' : '',
-      onclick: () => { stopPlaying(); preview = { line, index }; draw(); },
+      onclick: () => { stopPlaying(); preview = { line, index }; draw(); guard(); },
     }, san)));
   if (m.afterShown.length) parts.push(lineRow(`After ${m.move.san}:`, m.afterShown));
   if (m.bestShown.length && !wonBy(m.after) && !lostBy(m.after)) parts.push(lineRow(m.afterShown.length ? 'Better:' : 'Best line:', m.bestShown));
@@ -379,6 +414,7 @@ function boardShapes() {
 }
 
 function draw() {
+  if (judging && judging.line !== preview?.line) stopJudging();
   const m = ply ? played.moves[ply - 1] : null;
   let fen = played.fens[ply];
   let lastMove = m ? [m.from, m.to] : [];
@@ -394,11 +430,12 @@ function draw() {
     drawable: { autoShapes: boardShapes() },
   });
 
-  const score = review?.whiteScores[ply];
-  const white = review ? review.whiteWins[ply] : 50;
+  const score = shown ? lineScores.get(fen) : review?.whiteScores[ply];
+  // Until a line's position has its score, the bar stays where it was.
+  const white = score ? winPercent(score) : shown ? parseFloat($('evalfill').style.height) : 50;
   $('evalbar').classList.toggle('flipped', below() === 'black');
   $('evalfill').style.height = `${white}%`;
-  $('evaltext').textContent = score && !preview ? formatScore(score).replace(/^[+-]/, '') : '';
+  $('evaltext').textContent = score ? formatScore(score).replace(/^[+-]/, '') : shown ? '…' : '';
   $('evaltext').classList.toggle('on-dark', below() === 'white' ? white < 6 : white < 94);
   const cursor = document.getElementById('cursor');
   if (cursor) {

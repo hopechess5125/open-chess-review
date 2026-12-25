@@ -380,10 +380,21 @@ export function strengths(before, uci, line, score, previous) {
   }
   if (drops && after.inCheck() && unblockable(after)) return 'gives a check that no dropped piece can block';
   if (before instanceof ThreeCheck && after.inCheck()) return 'gives the first of three checks';
-  return positional(before, after, move) || (after.inCheck() ? 'gives check and forces a reply' : null);
+  return positional(before, after, move, line) || (after.inCheck() ? 'gives check and forces a reply' : null);
 }
 
-function positional(before, after, move) {
+/** The center pawn push that a developing move makes possible, when the engine's line goes on with it. */
+function preparedPush(before, after, move, line) {
+  if (!line[2]) return null;
+  const { from, to } = uciMove(line[2]);
+  const pawn = from && after.get(from);
+  if (pawn?.type !== 'p' || pawn.color !== move.color || from[0] !== to[0] || !/[de]/.test(to[0]) || ownRank(to, move.color) !== 4) return null;
+  // The push needs the help only when the other side can take on that square.
+  const contested = before.attackers(to, other(move.color)).length > 0;
+  return contested && after.attackers(to, move.color).includes(move.to) ? to : null;
+}
+
+function positional(before, after, move, line = []) {
   const { color: us, piece: type, from, to, flags } = move;
   const atomic = before instanceof Atomic;
   const crazyhouse = before instanceof Crazyhouse;
@@ -410,7 +421,8 @@ function positional(before, after, move) {
   const home = us === 'w' ? ['b1', 'g1', 'c1', 'f1'] : ['b8', 'g8', 'c8', 'f8'];
   const fromHome = before instanceof Chess960 ? ownRank(from, us) === 1 : home.includes(from);
   if ((type === 'n' || type === 'b') && before.moveNumber() <= 20 && fromHome && ownRank(to, us) > 1) {
-    return `develops the ${NAME[type]}`;
+    const push = atomic ? null : preparedPush(before, after, move, line);
+    return `develops the ${NAME[type]}${push ? ` and prepares ${push}` : ''}`;
   }
   if (type === 'r') {
     if (!atomic && ownRank(to, us) === 7 && ownRank(from, us) !== 7) return 'puts the rook on the seventh rank, where it attacks pawns from the side';

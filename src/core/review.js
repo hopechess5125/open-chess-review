@@ -30,6 +30,9 @@ export function finalPosition(chess) {
   return null;
 }
 
+// The end of an engine line has hardly been searched, so only the start is shown, unless the win is forced.
+const shownMoves = score => (score.mate !== undefined ? 10 : 6);
+
 const scoreOf = line => (line.mate !== undefined ? { mate: line.mate } : { cp: line.cp });
 
 /** evals[i] = engine result for boards[i], scored for the side to move there. */
@@ -63,7 +66,7 @@ export function buildReview({ boards, fens, moves }, evals, openings) {
 
     const m = {
       ply: i + 1, move, uci, before, after,
-      bestUci, bestLine: top.pv, bestShown: shownLine(before, top.pv, 10), bestScore,
+      bestUci, bestLine: top.pv, bestShown: shownLine(before, top.pv, shownMoves(bestScore)), bestScore,
       score, whiteBefore: white(i), whiteAfter: white(i + 1), winBefore, winAfter, loss,
       secondWin: second ? winPercent(scoreOf(second)) : null,
       isBest, inBook, opening, legalMoves: before.moves().length,
@@ -74,7 +77,7 @@ export function buildReview({ boards, fens, moves }, evals, openings) {
     m.label = classify(m);
     m.sacrifice = m.label === 'brilliant' ? sacrificed(before, after, move, score) : null;
     m.flaw = WEAK.has(m.label) ? weaknesses(m) : null;
-    m.afterShown = WEAK.has(m.label) ? shownLine(after, m.afterLine, 10) : [];
+    m.afterShown = WEAK.has(m.label) ? shownLine(after, m.afterLine, shownMoves(score)) : [];
     m.text = explain(m);
     reviewed.push(m);
   });
