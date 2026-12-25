@@ -15,6 +15,8 @@ On Lichess it also reviews every variant: **Chess960**, **Three-check**, **King 
 Reload any Lichess or Chess.com tabs that were already open. Then open a finished game and click **Review game** (bottom right).
 Keys: `←` `→` `Home` `End`, `K` for the next key moment and `F` to review from the other player's side.
 Key moments and the dots on the graph are those of the side being reviewed.
+Depth sets how far the engine looks: Fast (14), Standard (18, the default), Deep (20) and, for standard chess only, Very deep (22).
+Variants that use Fairy-Stockfish have Fast and Standard.
 Click a move in one of the engine's lines to see it on the board; the evaluation bar follows the line.
 
 ## Fair play
@@ -32,7 +34,7 @@ Click a move in one of the engine's lines to see it on the board; the evaluation
 - Winning chances, accuracy and the split into opening, middlegame and endgame: Lichess' published methods.
   Chess.com's accuracy formula is private.
 - Best to Blunder: Chess.com's published bands (2, 5, 10 and 20 percent of winning chances lost).
-- Brilliant, Great and Miss: our own approximation, checked against games with known Chess.com labels at Standard depth. Chess.com does not publish its exact rules and also adjusts
+- Brilliant, Great and Miss: our own approximation, checked against games with known Chess.com labels at Fast depth (14). Deeper reviews can differ on a few moves. Chess.com does not publish its exact rules and also adjusts
   for rating, so labels will be similar to theirs, not identical.
 
 ## Variants

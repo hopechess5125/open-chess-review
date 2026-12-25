@@ -2,7 +2,7 @@
 // A sentence is produced only when the board confirms it.
 import {
   NAME, VALUE, behindPawns, cancelTrades, capturable, centreDistance, changes, doubledPawns, exchange, fileState, isEndgame,
-  isOutpost, isPassedPawn, kingOf, kingShelter, kingSteps, motifs, other, ownRank, passTurn, pieces, settledLine, shownLine, swing, uciMove, uciOf,
+  isOutpost, isPassedPawn, kingOf, kingShelter, kingSteps, motifs, offersPawn, other, ownRank, passTurn, pieces, settledLine, shownLine, swing, uciMove, uciOf,
 } from './tactics.js';
 import { greatReason } from './classify.js';
 import { formatScore, negate } from './score.js';
@@ -21,11 +21,12 @@ export function describePieces(types) {
     .map(([t, n]) => `${COUNT[n]} ${NAME[t]}${n > 1 ? 's' : ''}`));
 }
 
-/** What a line wins for a side: "a rook for a bishop"; null when nothing. */
-function gains(line) {
-  if (line.net < 1) return null;
-  const { up, down } = cancelTrades(line.won, line.lost);
+/** What a line wins for a side: "a rook for a bishop"; null when nothing. outcome = the settled line. */
+function gains(outcome, before, line, us) {
+  if (outcome.net < 1) return null;
+  const { up, down } = cancelTrades(outcome.won, outcome.lost);
   if (!up.length) return null;
+  if (up.join() === 'p' && !down.length && offersPawn(before, line, us)) return null;   // a gambit, not a win
   return describePieces(up) + (down.length ? ` for ${describePieces(down)}` : '');
 }
 
@@ -315,7 +316,7 @@ export function strengths(before, uci, line, score, previous) {
   if (move.promotion && !move.exploded) return `promotes to a ${NAME[move.promotion]}`;
 
   const outcome = settledLine(before, line, us, score);
-  const profit = gains(outcome);
+  const profit = gains(outcome, before, line, us);
   const backAfter = exchange(after, move.to);
   const special = variantStrength(before, after, us);
   if (special) return special + (profit ? `, winning ${profit}` : '');
@@ -492,7 +493,7 @@ export function weaknesses(m) {
   if (gift) return flaw('reply', gift);
   if (move.captured && m.bestUci.slice(2, 4) === move.to) return flaw('chance', `captures on ${move.to} with the wrong piece`);
   if (ideal.net >= 1 && ideal.net > played.net) {
-    const missed = gains(ideal);
+    const missed = gains(ideal, before, bestLine, us);
     if (missed) return flaw('chance', `misses the chance to win ${missed}`);
   }
   if (before instanceof RacingKings) return flaw('safety', raceWeakness(m));

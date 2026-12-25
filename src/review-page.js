@@ -4,7 +4,7 @@ import { findBlockers, SITE_PATTERNS } from './core/guard.js';
 import { analysePositions } from './core/engine.js';
 import { buildReview, finalPosition, replay } from './core/review.js';
 import { copy, lostBy, wonBy } from './core/boards.js';
-import { variantOf } from './core/variants.js';
+import { DEFAULT_DEPTH, levelFor, levelsOf, variantOf } from './core/variants.js';
 import { NAME, uciMove } from './core/tactics.js';
 import { formatScore, negate, winPercent } from './core/score.js';
 import { LABELS } from './core/classify.js';
@@ -13,7 +13,7 @@ import { CAUSES, MIN_GAMES, addRecord, gameRecord, lessons, phaseOf, trends } fr
 
 const { parseUrl } = globalThis.OCR_SITES;
 const $ = id => document.getElementById(id);
-const WORKERS = Math.max(1, Math.min(4, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
+const WORKERS = Math.max(1, Math.min(8, Math.floor((navigator.hardwareConcurrency || 2) / 2)));
 const DOTS = new Set(['brilliant', 'great', 'inaccuracy', 'mistake', 'miss', 'blunder']);
 
 function el(tag, props = {}, ...children) {
@@ -46,7 +46,7 @@ let preview = null;        // {line, index} while looking at one of the engine's
 let lineScores = new Map(); // FEN -> White's score, for the positions of those lines
 let judging = null;        // {line, abort} while the engine looks at a line
 let orientation = 'white';
-let depth = 14;
+let level;                 // how deep the engine looks: {name, depth, nodes}
 let player = null;         // timer while playing to the next key moment
 
 // ---------- fair-play guard and analysis ----------
@@ -111,7 +111,7 @@ async function judgeLine() {
   judging = mine;
   try {
     await analysePositions(jobs, {
-      depth, workers: WORKERS, signal: mine.abort.signal,
+      depth: level.depth, nodes: level.nodes, workers: WORKERS, signal: mine.abort.signal,
       createWorker: () => new Worker(variant.engine.script), options: variant.options,
       onResult: (i, r) => { keep(jobs[i].fen, r); draw(); },
     });
@@ -132,7 +132,7 @@ async function analyse() {
   progress();
   try {
     const finished = await analysePositions(jobs, {
-      depth, workers: WORKERS, signal: mine.signal,
+      depth: level.depth, nodes: level.nodes, workers: WORKERS, signal: mine.signal,
       createWorker: () => new Worker(variant.engine.script), options: variant.options,
       onResult: (i, r) => { evals[i] = r; progress(); },
     });
@@ -521,11 +521,12 @@ function bindControls() {
     e.preventDefault();
     actions[keys[e.key]]();
   });
-  $('depth').value = String(depth);
+  $('depth').append(...levelsOf(variant).map(l => el('option', { value: l.depth }, l.name)));
+  $('depth').value = String(level.depth);
   $('depth').addEventListener('change', e => {
-    depth = Number(e.target.value);
+    level = levelFor(variant, Number(e.target.value));
     e.target.blur();   // so the arrow keys step through moves again
-    chrome.storage.local.set({ depth });
+    chrome.storage.local.set({ depth: level.depth });
     restart();
   });
 }
@@ -541,7 +542,7 @@ async function start() {
   variant = variantOf(game);
   played = replay(game);
   openings = variant.book ? await (await fetch(variant.book)).json() : {};
-  depth = (await chrome.storage.local.get('depth')).depth || depth;
+  level = levelFor(variant, (await chrome.storage.local.get('depth')).depth ?? DEFAULT_DEPTH);
   orientation = game.orientation;
   document.title = `${game.white.name} vs ${game.black.name} · Game review`;
   if (game.variant !== 'standard') document.querySelector('h1').textContent = `${variant.name} review`;

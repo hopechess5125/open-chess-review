@@ -186,6 +186,33 @@ export function settledLine(start, line, us, score) {
   return { ...smallest, sans: full.sans };
 }
 
+/** Whether the side to move is free to do as it likes: not in check, nothing hanging, no checkmate coming. */
+const unthreatened = chess => !chess.inCheck() && !alreadyHanging(chess).length
+  && !passTurn(chess).moves().some(san => san.endsWith('#'));
+
+/**
+ * Whether a pawn that falls in a line was given up by choice, as in a gambit: under no threat, the
+ * opponent leaves it to be taken, or does not take back a pawn that took it. (Not taking back a
+ * piece is no gift: something must be wrong with it.) A pawn the line's first move takes for good counts as won.
+ */
+export function offersPawn(start, line, us) {
+  const chess = copy(start);
+  const offered = new Set();
+  let previous = null;
+  const first = uciMove(line[0]).to;
+  if (chess.get(first)?.type === 'p' && !line.slice(1, 8).some((uci, i) => i % 2 === 0 && uciMove(uci).to === first)) return false;
+  for (const uci of line.slice(0, 8)) {
+    const move = uciMove(uci);
+    const taken = previous?.color === us && previous.captured === 'p' ? previous.to : null;
+    const theirs = chess.turn() !== us;
+    const free = theirs && move.to !== previous?.to && unthreatened(chess);
+    if (theirs && taken && move.to !== taken && (offered.has(taken) || (free && previous.piece === 'p' && exchange(chess, taken) >= 1))) return true;
+    try { previous = chess.move(move); } catch { return false; }
+    if (free) for (const t of capturable(chess)) if (t.type === 'p') offered.add(t.square);
+  }
+  return previous?.color === us && previous.captured === 'p' && offered.has(previous.to);
+}
+
 /**
  * Plays a line and reports what each side captured. An exchange still running when
  * the line stops is finished first, so the count is never taken mid-trade.

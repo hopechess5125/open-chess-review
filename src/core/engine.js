@@ -32,7 +32,7 @@ class Engine {
     }
   }
 
-  analyse(fen, depth) {
+  analyse(fen, depth, nodes) {
     return new Promise((resolve, reject) => {
       this.job = { lines: [], resolve, reject };
       // Clean slate, so the same game always gets the same review. Fairy-Stockfish keeps its pawn
@@ -40,7 +40,7 @@ class Engine {
       this.send('setoption name Threads value 1');
       this.send('ucinewgame');
       this.send(`position fen ${fen}`);
-      this.send(`go depth ${depth} nodes 3000000`);
+      this.send(`go depth ${depth} nodes ${nodes}`);
     });
   }
 
@@ -48,10 +48,11 @@ class Engine {
 }
 
 /**
- * Analyses every {index, fen} job. options = extra UCI options. Aborting the signal kills the workers at once.
+ * Analyses every {index, fen} job. nodes = where a search stops even if it has not reached its depth;
+ * options = extra UCI options. Aborting the signal kills the workers at once.
  * Resolves true when everything finished, false when aborted.
  */
-export async function analysePositions(jobs, { depth, workers, createWorker, options, onResult, signal }) {
+export async function analysePositions(jobs, { depth, nodes = 3000000, workers, createWorker, options, onResult, signal }) {
   const queue = [...jobs];
   const engines = [];
   let abort;
@@ -65,7 +66,7 @@ export async function analysePositions(jobs, { depth, workers, createWorker, opt
     engines.push(engine);
     while (queue.length && !signal.aborted) {
       const job = queue.shift();
-      const result = await engine.analyse(job.fen, depth);
+      const result = await engine.analyse(job.fen, depth, nodes);
       if (signal.aborted) return;
       onResult(job.index, result);
     }
