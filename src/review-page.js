@@ -6,6 +6,7 @@ import { buildReview, finalPosition, replay } from './core/review.js';
 import { copy, lostBy, wonBy } from './core/boards.js';
 import { DEFAULT_DEPTH, levelFor, levelsOf, variantOf } from './core/variants.js';
 import { NAME, uciMove } from './core/tactics.js';
+import { DECIDE_MS, PATIENCE_MS, projectedMs, roughly, sampleFirst } from './core/speed.js';
 import { formatScore, negate, winPercent } from './core/score.js';
 import { LABELS } from './core/classify.js';
 import { nextKeyMoment } from './core/key-moments.js';
@@ -47,6 +48,7 @@ let lineScores = new Map(); // FEN -> White's score, for the positions of those 
 let judging = null;        // {line, abort} while the engine looks at a line
 let orientation = 'white';
 let level;                 // how deep the engine looks: {name, depth, nodes}
+let chosen = false;        // the user picked the depth, so it is never changed for them
 let player = null;         // timer while playing to the next key moment
 
 // ---------- fair-play guard and analysis ----------
@@ -123,18 +125,37 @@ async function analyse() {
   const mine = new AbortController();
   run = mine;
   $('progress').hidden = false;
-  const jobs = played.fens.map((fen, index) => ({ fen, index })).filter(j => !evals[j.index]);
+  const todo = played.fens.map((fen, index) => ({ fen, index })).filter(j => !evals[j.index]);
+  // Unless the user chose the depth, the first positions show whether this computer is fast enough for it.
+  const sample = Math.max(3, WORKERS);
+  let timing = !chosen && level !== levelsOf(variant)[0];
+  const jobs = timing ? sampleFirst(todo, sample) : todo;
+  const started = performance.now();
+  let done = 0;
+  const checkSpeed = () => {
+    if (!timing || run !== mine) return;
+    timing = false;
+    const ms = projectedMs({
+      elapsed: performance.now() - started, done, running: Math.min(WORKERS, jobs.length - done), total: jobs.length,
+    });
+    if (ms > PATIENCE_MS) useFast(ms);
+  };
   const progress = () => {
     const done = evals.filter(Boolean).length;
     $('bar').value = done / played.fens.length;
     $('progress-text').textContent = `Analyzing position ${done} of ${played.fens.length}…`;
   };
   progress();
+  if (timing) setTimeout(checkSpeed, DECIDE_MS);
   try {
     const finished = await analysePositions(jobs, {
       depth: level.depth, nodes: level.nodes, workers: WORKERS, signal: mine.signal,
       createWorker: () => new Worker(variant.engine.script), options: variant.options,
-      onResult: (i, r) => { evals[i] = r; progress(); },
+      onResult: (i, r) => {
+        evals[i] = r;
+        progress();
+        if (++done >= sample && done < jobs.length) checkSpeed();
+      },
     });
     if (!finished || run !== mine) return;
     const built = buildReview(played, evals, openings);
@@ -174,6 +195,16 @@ async function clearHistory() {
   await navigator.locks.request('history', () => chrome.storage.local.remove('history'));
   history = {};
   renderReport();
+}
+
+/** Starts the review again at the quickest level, and says why. */
+function useFast(expectedMs) {
+  const slow = level.name;
+  [level] = levelsOf(variant);
+  $('depth').value = String(level.depth);
+  $('depth-note').textContent = `Using ${level.name}, because ${slow} would take ${roughly(expectedMs)} on this computer. You can still choose it above.`;
+  $('depth-note').hidden = false;
+  restart();
 }
 
 function restart() {
@@ -525,6 +556,8 @@ function bindControls() {
   $('depth').value = String(level.depth);
   $('depth').addEventListener('change', e => {
     level = levelFor(variant, Number(e.target.value));
+    chosen = true;
+    $('depth-note').hidden = true;
     e.target.blur();   // so the arrow keys step through moves again
     chrome.storage.local.set({ depth: level.depth });
     restart();
@@ -542,7 +575,9 @@ async function start() {
   variant = variantOf(game);
   played = replay(game);
   openings = variant.book ? await (await fetch(variant.book)).json() : {};
-  level = levelFor(variant, (await chrome.storage.local.get('depth')).depth ?? DEFAULT_DEPTH);
+  const { depth } = await chrome.storage.local.get('depth');
+  chosen = depth !== undefined;
+  level = levelFor(variant, depth ?? DEFAULT_DEPTH);
   orientation = game.orientation;
   document.title = `${game.white.name} vs ${game.black.name} · Game review`;
   if (game.variant !== 'standard') document.querySelector('h1').textContent = `${variant.name} review`;

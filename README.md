@@ -16,7 +16,8 @@ Reload any Lichess or Chess.com tabs that were already open. Then open a finishe
 Keys: `←` `→` `Home` `End`, `K` for the next key moment and `F` to review from the other player's side.
 Key moments and the dots on the graph are those of the side being reviewed.
 Depth sets how far the engine looks: Fast (14), Standard (18, the default), Deep (20) and, for standard chess only, Very deep (22).
-Variants that use Fairy-Stockfish have Fast and Standard.
+Variants that use Fairy-Stockfish have Fast and Standard. Until you choose a depth yourself, a review that would take more than
+about a minute on your computer uses Fast.
 Click a move in one of the engine's lines to see it on the board; the evaluation bar follows the line.
 
 ## Fair play
