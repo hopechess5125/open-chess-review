@@ -37,7 +37,7 @@ Click a move in one of the engine's lines to see it on the board; the evaluation
 - Winning chances, accuracy and the split into opening, middlegame and endgame: Lichess' published methods.
   Chess.com's accuracy formula is private.
 - Best to Blunder: Chess.com's published bands (2, 5, 10 and 20 percent of winning chances lost).
-- Brilliant, Great and Miss: our own approximation, checked against games with known Chess.com labels at Fast depth (14). Deeper reviews can differ on a few moves. Chess.com does not publish its exact rules and also adjusts
+- Brilliant, Great and Miss: our own approximation, checked against games with known Chess.com labels at Standard depth. Reviews at other depths can differ on a few moves. Chess.com does not publish its exact rules and also adjusts
   for rating, so labels will be similar to theirs, not identical.
 
 ## Variants

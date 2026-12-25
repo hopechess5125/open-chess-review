@@ -619,6 +619,7 @@ export function explain(m) {
       only: 'Every other move was clearly worse.',
       punishes: `It is the best way to punish ${opponent}'s mistake.`,
       saves: 'It was the only move that kept the advantage.',
+      balance: 'No other move held the balance as well.',
     }[greatReason(m)]}`;
   }
   if (m.isBest) return first;

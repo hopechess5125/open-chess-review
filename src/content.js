@@ -38,7 +38,9 @@
   function showButton() {
     if (host?.isConnected) return;
     host = document.createElement('div');
-    host.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:2147483000';
+    // Chess.com has its own move buttons in the bottom-right corner; its side menu is empty here.
+    const spot = location.hostname === 'www.chess.com' && innerWidth >= 1100 ? 'left:20px;bottom:190px' : 'right:20px;bottom:20px';
+    host.style.cssText = `position:fixed;${spot};z-index:2147483000`;
     const root = host.attachShadow({ mode: 'closed' });
     const button = document.createElement('button');
     button.textContent = '♞ Review game';

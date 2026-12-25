@@ -1,5 +1,6 @@
 // Turns numbers and board facts into a move label.
-import { Antichess, Atomic, Crazyhouse, Horde, KingOfTheHill, RacingKings, wonBy } from './boards.js';
+import { Antichess, Atomic, Chess960, Crazyhouse, Horde, KingOfTheHill, RacingKings, wonBy } from './boards.js';
+import { Chess } from '../vendor/chess.js';
 import { VALUE, alreadyHanging, capturable, pieces, swing } from './tactics.js';
 
 export const LABELS = {
@@ -32,7 +33,12 @@ const PUNISHING_GAP = 5;      // the best answer to a blunder beats the next mov
 const COSTLY = 4;             // in Atomic and Crazyhouse giving up a knight or bishop is routine; this much is not
 const HORDE_COST = 5;         // in Horde, Black often gives a piece, even a rook, for a few pawns
 const CLEARLY_BETTER = 60;    // the only winning move: at least this good after it...
-const WORSE = 40;             // ...and below this with any other move
+const WORSE = 35;             // ...and below this with any other move
+const EVEN = [40, 60];        // winning chances of a balanced position
+const BALANCE_GAP = 6;        // there, a quiet move this much better than the next one is Great
+
+/** Chess with the normal pieces and rules: the only kinds with known Chess.com labels to compare with. */
+const isNormalChess = chess => chess.constructor === Chess || chess instanceof Chess960;
 
 /**
  * The piece a move newly offers, worth clearly more than what it captured; null if none.
@@ -68,6 +74,7 @@ export function sacrificed(before, after, move, score) {
  *   'only'     - every other move is far worse, and it is not just an easy capture
  *   'punishes' - the best answer to a blunder
  *   'saves'    - the one move that keeps a clear advantage
+ *   'balance'  - a quiet move that holds an even position clearly better than any other
  */
 export function greatReason(m) {
   if (!m.isBest || m.secondWin === null || m.winAfter < STILL_FINE || wonBy(m.after)) return null;
@@ -77,12 +84,13 @@ export function greatReason(m) {
   // So is moving an attacked piece to safety.
   if (!m.move.captured && alreadyHanging(m.before).some(t => t.square === m.move.from)) return null;
   const gap = m.winBefore - m.secondWin;
-  // Winning a whole piece is easy to see; a pawn grab can still be hard to find.
-  const freePiece = m.move.captured && m.move.captured !== 'p'
-    && capturable(m.before).some(t => t.square === m.move.to);
-  if (!freePiece && gap >= ONLY_MOVE_GAP) return 'only';
+  // Taking something loose is easy to see, even when nothing else is as good.
+  const freeCapture = m.move.captured && capturable(m.before).some(t => t.square === m.move.to);
+  if (!freeCapture && gap >= ONLY_MOVE_GAP) return 'only';
   if (!m.move.captured && m.opponentLoss >= BLUNDERED && gap >= PUNISHING_GAP) return 'punishes';
   if (m.winAfter >= CLEARLY_BETTER && m.secondWin < WORSE) return 'saves';
+  if (!m.move.captured && isNormalChess(m.before) && gap >= BALANCE_GAP
+    && m.winBefore >= EVEN[0] && m.winBefore <= EVEN[1]) return 'balance';
   return null;
 }
 
