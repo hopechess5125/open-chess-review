@@ -12,7 +12,7 @@ On Lichess it also reviews every variant: **Chess960**, **Three-check**, **King 
 **Firefox (140+):** open `about:debugging#/runtime/this-firefox`, click *Load Temporary Add-on*, choose
 `dist/firefox/manifest.json`. Firefox removes temporary add-ons when it closes.
 
-Reload any Lichess or Chess.com tabs that were already open. Then open a finished game and click **Review game** (bottom right).
+Reload any Lichess or Chess.com tabs that were already open. Then open a finished game and click **Review game** (bottom right, or bottom left in wide Chess.com windows).
 Keys: `←` `→` `Home` `End`, `K` for the next key moment and `F` to review from the other player's side.
 Key moments and the dots on the graph are those of the side being reviewed.
 Depth sets how far the engine looks: Fast (14), Standard (18, the default), Deep (18, then 22 for the critical
@@ -25,10 +25,10 @@ Click a move in one of the engine's lines to see it on the board; the evaluation
 ## Fair play
 
 - The button appears only when the site itself says the game is over.
-- The engine starts only when no open tab holds a live game. An unclear answer counts as live.
+- The engine starts only when no open tab holds a live game. An unclear answer, or none within 1.5 seconds, counts as live.
 - If a live game appears during a review, the engine is stopped and the review is covered until that game ends.
 - Free analysis boards and studies are not supported on purpose: a live position could be pasted there.
-- Chess.com's variants pages always count as a live game, because nothing there says whether a game is over.
+- Chess.com's pages for playing (`/play`, `/live`, variants and similar, in any language) always count as a live game, also against bots and coaches.
 - Pages with a live or unclear game get no button at all; the toolbar popup says why.
 - It cannot see games in another browser, a private window or another device.
 

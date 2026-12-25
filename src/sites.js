@@ -11,6 +11,14 @@
   // Lichess pages whose path happens to look like an 8-character game id.
   const LICHESS_PAGES = new Set(['analysis', 'training', 'practice', 'features']);
 
+  // Chess.com puts the language first, as in /de/play or /pt-BR/play.
+  const LANGUAGE = /^\/[a-z]{2,3}(?:-[a-zA-Z0-9]{2,4})?(?=\/)/;
+  /**
+   * Chess.com pages where a game may be going on, bots and coaches included. A game can start here before the
+   * address changes to its own page, and nothing on the variants pages says whether a game is over.
+   */
+  const CHESSCOM_PLAY = /^\/(?:play|live|variants|4-player-chess|game|daily\/game)(?:\/|$)/;
+
   /** What a URL is: null (not a game), {playing:true}, or a game reference. */
   function parseUrl(href) {
     let url;
@@ -21,12 +29,10 @@
       return { site: 'lichess', id: m[1], orientation: m[3] || null };
     }
     if (url.hostname === 'www.chess.com') {
-      const m = url.pathname.match(/^\/(?:[a-z]{2}(?:-[A-Z]{2})?\/)?(?:analysis\/)?game\/(?:(live|daily)\/)?(\d+)/);
+      const path = url.pathname.replace(LANGUAGE, '');
+      const m = path.match(/^\/(?:analysis\/)?game\/(?:(live|daily)\/)?(\d+)(?:\/|$)/);
       if (m) return { site: 'chesscom', id: m[2], pool: m[1] || null, orientation: null };
-      // A game can start here before the address changes to the game's own page.
-      if (/^\/play\/(online|arena|tournament)/.test(url.pathname)) return { site: 'chesscom', playing: true };
-      // Variants are played here, and nothing on the page says whether a game is over.
-      if (/^\/(?:[a-z]{2}(?:-[A-Z]{2})?\/)?variants(?:\/|$)/.test(url.pathname)) return { site: 'chesscom', playing: true };
+      if (CHESSCOM_PLAY.test(path)) return { site: 'chesscom', playing: true };
     }
     return null;
   }

@@ -1,6 +1,6 @@
 // The review page: runs the guard, then the engine, then shows the result.
 import { Chessground } from './vendor/chessground.min.js';
-import { findBlockers, SITE_PATTERNS } from './core/guard.js';
+import { createGuard, findBlockers, SITE_PATTERNS } from './core/guard.js';
 import { analysePositions } from './core/engine.js';
 import { buildReview, finalPosition, replay } from './core/review.js';
 import { copy, lostBy, wonBy } from './core/boards.js';
@@ -57,25 +57,26 @@ let player = null;         // timer while playing to the next key moment
 // ---------- fair-play guard and analysis ----------
 
 let run = null;            // AbortController of the running analysis
-let guardTurn = 0;
 
 function stopJudging() { judging?.abort.abort(); judging = null; }
 function stopEngine() { run?.abort(); run = null; stopJudging(); }
 
-async function guard() {
-  const turn = ++guardTurn;
-  let blockers;
-  try { blockers = await findBlockers(chrome, parseUrl); } catch { blockers = [{ kind: 'unclear' }]; }
-  if (turn !== guardTurn) return;   // a newer check is on its way
-  if (blockers.length) {
+const guard = createGuard({
+  find: onBlocker => findBlockers(chrome, parseUrl, onBlocker),
+  onFound: blocker => {
+    stopEngine();
+    if ($('blocked').hidden) showBlocked([blocker]);
+  },
+  onBlocked: blockers => {
     stopEngine();
     showBlocked(blockers);
-  } else {
+  },
+  onSafe: () => {
     $('blocked').hidden = true;
     if (review) judgeLine();
     else if (!run) analyse();
-  }
-}
+  },
+});
 
 function showBlocked(blockers) {
   stopPlaying();
@@ -85,10 +86,10 @@ function showBlocked(blockers) {
   $('blocked-title').textContent = live ? 'Paused: a game is in progress'
     : kinds.has('permission') ? 'Site access needed' : 'Paused: checking an open game tab';
   $('blocked-text').textContent = live
-    ? 'To keep things fair, reviews stay off while a live game or the play page is open in any tab. This continues by itself when the game is over or the tab is closed.'
+    ? 'To keep things fair, reviews stay off while a live game or a page for playing is open in any tab. This continues by itself when the game is over or the tab is closed.'
     : kinds.has('permission')
       ? 'Without access to lichess.org and chess.com, the extension cannot check that you are not in the middle of a game.'
-      : 'This tab did not confirm that its game is over. Open it and reload the page, or close it.';
+      : 'This tab has not confirmed that its game is over. The review continues by itself when it does. If it takes long, open the tab and reload it, or close it.';
   $('blocked-tabs').replaceChildren(...blockers.map(b => (b.kind === 'permission'
     ? el('button', { onclick: () => chrome.permissions.request({ origins: SITE_PATTERNS }).then(guard) }, 'Allow access')
     : b.tabId === undefined ? '' : el('button', { onclick: () => chrome.tabs.update(b.tabId, { active: true }) }, `Go to: ${b.title || 'game tab'}`))));
@@ -128,6 +129,7 @@ async function analyse() {
   const mine = new AbortController();
   run = mine;
   $('progress').hidden = false;
+  $('retry').hidden = true;
   const todo = played.fens.map((fen, index) => ({ fen, index })).filter(j => !evals[j.index]);
   // Unless the user chose the depth, the first positions show whether this computer is fast enough for it.
   const sample = Math.max(3, WORKERS);
@@ -160,6 +162,7 @@ async function analyse() {
         if (++done >= sample && done < jobs.length) checkSpeed();
       },
     });
+    timing = false;
     spent += performance.now() - started;
     if (!finished || run !== mine) return;
     const best = level.critical ? await searchCritical(mine) : evals;
@@ -171,7 +174,9 @@ async function analyse() {
     $('progress').hidden = true;
     renderReview();
   } catch (e) {
+    timing = false;
     if (run !== mine) return;
+    $('retry').hidden = false;
     $('progress-text').textContent = `The analysis failed: ${e.message}`;
     console.error(e);
   }
@@ -237,6 +242,12 @@ function useFast(expectedMs) {
   $('depth-note').textContent = `Using ${level.name}, because ${slow} would take ${roughly(expectedMs)} on this computer. You can still choose it above.`;
   $('depth-note').hidden = false;
   restart();   // the stopped attempt still adds its time to `spent`: the user has been waiting
+}
+
+/** After a failed analysis: keeps the positions that are done, and checks for live games first. */
+function retry() {
+  stopEngine();
+  guard();
 }
 
 function restart() {
@@ -574,7 +585,7 @@ function renderSwitch() {
 function bindControls() {
   const actions = {
     first: () => go(0), prev: () => go(ply - 1), next: () => go(ply + 1), last: () => go(played.moves.length),
-    flip, key: playToKeyMoment,
+    flip, key: playToKeyMoment, retry,
   };
   for (const [id, action] of Object.entries(actions)) $(id).addEventListener('click', action);
   for (const tab of ['moves', 'report']) {

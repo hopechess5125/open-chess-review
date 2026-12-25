@@ -6,11 +6,14 @@ const SAFE_STATES = new Set(['none', 'finished', 'unsupported']);
 export const withTimeout = (promise, ms) =>
   Promise.race([promise, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
 
-/** Returns a list of reasons not to run; an empty list means it is safe. */
-export async function findBlockers(api, parseUrl, timeoutMs = 12000) {
+/**
+ * Returns a list of reasons not to run; an empty list means it is safe.
+ * `onBlocker` hears each reason as soon as it is known, without waiting for slower tabs.
+ */
+export async function findBlockers(api, parseUrl, onBlocker = () => {}, timeoutMs = 1500) {
   if (!(await api.permissions.contains({ origins: SITE_PATTERNS }))) return [{ kind: 'permission' }];
   const tabs = await api.tabs.query({ url: SITE_PATTERNS });
-  const checks = tabs.map(async tab => {
+  const check = async tab => {
     const refs = [tab.url, tab.pendingUrl].filter(Boolean).map(parseUrl).filter(Boolean);
     if (!refs.length) return null;
     if (refs.some(r => r.playing)) return { kind: 'live', tabId: tab.id, title: tab.title };
@@ -21,6 +24,39 @@ export async function findBlockers(api, parseUrl, timeoutMs = 12000) {
     } catch {
       return { kind: 'unclear', tabId: tab.id, title: tab.title };
     }
-  });
-  return (await Promise.all(checks)).filter(Boolean);
+  };
+  const found = await Promise.all(tabs.map(async tab => {
+    const blocker = await check(tab);
+    if (blocker) onBlocker(blocker);
+    return blocker;
+  }));
+  return found.filter(Boolean);
+}
+
+/**
+ * Makes the function that runs one check. Checks can overlap: a reason to stop counts at once, also from
+ * an older check, but only the newest check can say that it is safe.
+ *   find(onBlocker)  - like findBlockers
+ *   onFound(blocker) - one reason is known, others may follow
+ *   onBlocked(list)  - all reasons of a check
+ *   onSafe()
+ */
+export function createGuard({ find, onFound, onBlocked, onSafe }) {
+  let newest = 0;
+  let settled = 0;   // the newest check that finished; older ones no longer count
+  return async function guard() {
+    const turn = ++newest;
+    let blockers;
+    try {
+      blockers = await find(blocker => { if (turn > settled) onFound(blocker); });
+    } catch { blockers = [{ kind: 'unclear' }]; }
+    if (turn < settled) return;
+    if (blockers.length) {
+      settled = turn;
+      onBlocked(blockers);
+    } else if (turn === newest) {
+      settled = turn;
+      onSafe();
+    }
+  };
 }
