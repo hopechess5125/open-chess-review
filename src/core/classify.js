@@ -36,6 +36,7 @@ const CLEARLY_BETTER = 60;    // the only winning move: at least this good after
 const WORSE = 35;             // ...and below this with any other move
 const EVEN = [40, 60];        // winning chances of a balanced position
 const BALANCE_GAP = 6;        // there, a quiet move this much better than the next one is Great
+const RESCUE_GAP = 8;         // and so is saving an attacked piece, when it is this much better
 
 /** Chess with the normal pieces and rules: the only kinds with known Chess.com labels to compare with. */
 const isNormalChess = chess => chess.constructor === Chess || chess instanceof Chess960;
@@ -75,24 +76,31 @@ export function sacrificed(before, after, move, score) {
  *   'punishes' - the best answer to a blunder
  *   'saves'    - the one move that keeps a clear advantage
  *   'balance'  - a quiet move that holds an even position clearly better than any other
+ *   'rescues'  - the same, by moving an attacked piece to the right square
  */
 export function greatReason(m) {
   if (!m.isBest || m.secondWin === null || m.winAfter < STILL_FINE || wonBy(m.after)) return null;
   if (m.before instanceof Antichess) return m.legalMoves >= REAL_CHOICE && m.winBefore - m.secondWin >= ONLY_MOVE_GAP ? 'only' : null;
   // Taking back is obvious, however bad the alternatives are.
   if (m.move.captured && m.previous?.captured && m.previous.to === m.move.to) return null;
-  // So is moving an attacked piece to safety.
-  if (!m.move.captured && alreadyHanging(m.before).some(t => t.square === m.move.from)) return null;
   const gap = m.winBefore - m.secondWin;
+  const even = isNormalChess(m.before) && m.winBefore >= EVEN[0] && m.winBefore <= EVEN[1];
+  // So is moving an attacked piece to safety, unless the game is even and only one square is right.
+  if (!m.move.captured && alreadyHanging(m.before).some(t => t.square === m.move.from)) {
+    return even && gap >= RESCUE_GAP ? 'rescues' : null;
+  }
   // Taking something loose is easy to see, even when nothing else is as good.
   const freeCapture = m.move.captured && capturable(m.before).some(t => t.square === m.move.to);
   if (!freeCapture && gap >= ONLY_MOVE_GAP) return 'only';
   if (!m.move.captured && m.opponentLoss >= BLUNDERED && gap >= PUNISHING_GAP) return 'punishes';
   if (m.winAfter >= CLEARLY_BETTER && m.secondWin < WORSE) return 'saves';
-  if (!m.move.captured && isNormalChess(m.before) && gap >= BALANCE_GAP
-    && m.winBefore >= EVEN[0] && m.winBefore <= EVEN[1]) return 'balance';
+  if (!m.move.captured && even && gap >= BALANCE_GAP) return 'balance';
   return null;
 }
+
+/** Taking back exactly what was just taken, like a knight for a knight. */
+const completesTrade = ({ move, previous }) => Boolean(move.captured && previous?.captured && previous.to === move.to
+  && VALUE[move.captured] === VALUE[previous.captured]);
 
 /**
  * m: {before, after, move, score, winBefore, winAfter, loss, secondWin, isBest, inBook,
@@ -104,7 +112,7 @@ export function classify(m) {
 
   if (m.isBest || m.loss <= NEARLY_BEST) {
     const plainAlternative = m.secondWin ?? 0;
-    if (!wonBy(m.after) && !m.move.promotion && (m.winBefore < ALREADY_WON || m.score.mate > 0) && m.winAfter >= NOT_LOSING && plainAlternative < ALREADY_WINNING
+    if (!wonBy(m.after) && !m.move.promotion && !completesTrade(m) && (m.winBefore < ALREADY_WON || m.score.mate > 0) && m.winAfter >= NOT_LOSING && plainAlternative < ALREADY_WINNING
       && sacrificed(m.before, m.after, m.move, m.score)) return 'brilliant';
 
     if (greatReason(m)) return 'great';

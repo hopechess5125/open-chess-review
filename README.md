@@ -98,6 +98,7 @@ Click a move in one of the engine's lines to see it on the board; the evaluation
 
 ```
 npm test         # needs Node 22+, nothing to install
+npm run score    # compares our labels with Chess.com's in 28 games, and with the last accepted rules
 npm run build    # writes dist/chrome and dist/firefox
 npm run check-engines   # are the bundled engines the ones listed in engines/SHA256SUMS?
 ```
