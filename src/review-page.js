@@ -1,6 +1,6 @@
 // The review page: runs the guard, then the engine, then shows the result.
 import { Chessground } from './vendor/chessground.min.js';
-import { createGuard, findBlockers, SITE_PATTERNS } from './core/guard.js';
+import { createGuard, findBlockers, siteNames, sitePatterns } from './core/guard.js';
 import { analysePositions } from './core/engine.js';
 import { buildReview, finalPosition, replay } from './core/review.js';
 import { copy, lostBy, wonBy } from './core/boards.js';
@@ -88,10 +88,10 @@ function showBlocked(blockers) {
   $('blocked-text').textContent = live
     ? 'To keep things fair, reviews stay off while a live game or a page for playing is open in any tab. This continues by itself when the game is over or the tab is closed.'
     : kinds.has('permission')
-      ? 'Without access to lichess.org and chess.com, the extension cannot check that you are not in the middle of a game.'
+      ? `Without access to ${siteNames(chrome)}, the extension cannot check that you are not in the middle of a game.`
       : 'This tab has not confirmed that its game is over. The review continues by itself when it does. If it takes long, open the tab and reload it, or close it.';
   $('blocked-tabs').replaceChildren(...blockers.map(b => (b.kind === 'permission'
-    ? el('button', { onclick: () => chrome.permissions.request({ origins: SITE_PATTERNS }).then(guard) }, 'Allow access')
+    ? el('button', { onclick: () => chrome.permissions.request({ origins: sitePatterns(chrome) }).then(guard) }, 'Allow access')
     : b.tabId === undefined ? '' : el('button', { onclick: () => chrome.tabs.update(b.tabId, { active: true }) }, `Go to: ${b.title || 'game tab'}`))));
 }
 

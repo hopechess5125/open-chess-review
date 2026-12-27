@@ -5,14 +5,40 @@ Chrome and Firefox. No AI, no server: Stockfish runs on your own computer, and e
 
 On Lichess it also reviews every variant: **Chess960**, **Three-check**, **King of the Hill**, **Atomic**, **Crazyhouse**, **Antichess**, **Horde** and **Racing Kings**. Variants on Chess.com are not supported yet.
 
-## Install for testing
+Not affiliated with, endorsed by or sponsored by Chess.com or Lichess.
 
-**Chrome:** open `chrome://extensions`, turn on *Developer mode*, click *Load unpacked*, choose `dist/chrome`.
+## Install without a store
 
-**Firefox (140+):** open `about:debugging#/runtime/this-firefox`, click *Load Temporary Add-on*, choose
-`dist/firefox/manifest.json`. Firefox removes temporary add-ons when it closes.
+You need [Node.js](https://nodejs.org) 22 or newer. There is nothing else to install.
 
-Reload any Lichess or Chess.com tabs that were already open. Then open a finished game and click **Review game** (bottom right, or bottom left in wide Chess.com windows).
+1. **Get the code:** download this repository as a ZIP file and unpack it, or clone it with git.
+2. **Build it:** open a terminal in that folder and run `npm run build`. This creates `dist/chrome` and `dist/firefox`.
+3. **Add it to your browser**, as described below.
+
+**Chrome, 125 or newer** (also Edge, Brave and other Chromium browsers)
+
+1. Open `chrome://extensions` and turn on **Developer mode**.
+2. Click **Load unpacked** and choose the `dist/chrome` folder.
+
+It stays installed. Keep the folder, because the browser loads the extension from there.
+
+**Firefox, 140 or newer**
+
+1. Open `about:debugging#/runtime/this-firefox`.
+2. Click **Load Temporary Add-on** and choose `dist/firefox/manifest.json`.
+
+Normal Firefox removes such add-ons when it closes, so you have to repeat this after a restart. It only keeps add-ons that
+Mozilla has signed. Firefox Developer Edition, Nightly and ESR can keep it without a signature:
+
+1. Open `about:config` and set `xpinstall.signatures.required` to `false`. This lowers Firefox's protection against bad add-ons.
+2. Pack the add-on: `cd dist/firefox && zip -r ../open-chess-review.xpi .`
+3. Open `about:addons`, click the gear, choose **Install Add-on From File** and pick `dist/open-chess-review.xpi`.
+
+**To update:** get the new code, run `npm run build` again and reload the extension on the same browser page.
+
+## Use
+
+If Firefox asks for it, click the extension's icon and then **Allow access**. Reload any Lichess or Chess.com tabs that were already open. Then open a finished game and click **Review game** (bottom right, or bottom left in wide Chess.com windows).
 Keys: `←` `→` `Home` `End`, `K` for the next key moment and `F` to review from the other player's side.
 Key moments and the dots on the graph are those of the side being reviewed.
 Depth sets how far the engine looks: Fast (14), Standard (18, the default), Deep (18, then 22 for the critical
@@ -90,16 +116,21 @@ Never trust a binary you cannot check. `npm run build` refuses to run when an en
 To rebuild it yourself (needs Docker): `engines/fairy-stockfish/build.sh`, then `npm run check-engines`. It downloads the
 official source at a fixed commit, applies the patch and compiles with a fixed compiler, so you get exactly the same file.
 
+## Lichess only
+
+`npm run build:lichess-only` writes a version to `dist/lichess-only` that has no access to Chess.com at all. It cannot
+see a live game on Chess.com either, so close the review yourself before you play there.
+
+## Privacy
+
+No server and no tracking: everything stays in your browser. See [PRIVACY.md](PRIVACY.md).
+
 ## Credits and license
 
-GPL-3.0-or-later (see `LICENSE`), because it bundles:
-[Stockfish.js 19](https://github.com/nmrugg/stockfish.js) (GPL-3.0),
-[Fairy-Stockfish](https://github.com/fairy-stockfish/Fairy-Stockfish) (GPL-3.0),
-[Chessground](https://github.com/lichess-org/chessground) with the Cburnett pieces (GPL-3.0-or-later),
-[chess.js](https://github.com/jhlywa/chess.js) (BSD-2-Clause) and
-[chess-openings](https://github.com/lichess-org/chess-openings) (CC0).
-The Atomic opening list comes from the [Lichess open database](https://database.lichess.org) (CC0).
+Our own code is under the **MIT license** (see [LICENSE](LICENSE)). The finished extension also contains Stockfish.js,
+Fairy-Stockfish and Chessground, so **as a whole it is under the GPL, version 3**.
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) lists every part with its author, license and source.
+
+The names Chess.com and Lichess are used only to say which sites the extension works with.
 
 Chess.com games played as a guest cannot be reviewed, because Chess.com does not share them.
-
-Not affiliated with Chess.com or Lichess.

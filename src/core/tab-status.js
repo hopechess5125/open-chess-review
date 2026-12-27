@@ -1,9 +1,9 @@
 // One plain sentence about a tab, for the popup.
-import { SITE_PATTERNS, withTimeout } from './guard.js';
+import { sitePatterns, withTimeout } from './guard.js';
 
 export async function describeTab(api, parseUrl, tab, timeoutMs = 12000) {
-  if (!(await api.permissions.contains({ origins: SITE_PATTERNS }))) {
-    return 'No access to the chess sites yet. Click "Allow access to both sites", then reload the game page.';
+  if (!(await api.permissions.contains({ origins: sitePatterns(api) }))) {
+    return 'No access to the chess site yet. Click "Allow access", then reload the game page.';
   }
   const ref = tab?.url && parseUrl(tab.url);
   if (!ref) return 'This tab is not a game page.';

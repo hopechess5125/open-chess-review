@@ -1,13 +1,14 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Open Chess Review</title>
-<style>body{width:290px;margin:0;padding:16px;font:14px/1.5 system-ui,sans-serif;background:#1c1f26;color:#e9ebf0}h1{font-size:16px;margin:0 0 8px}p{margin:0 0 10px;color:#c3c8d3}#status{padding:8px 10px;border-radius:7px;background:#2d3340;color:#fff}button{font:inherit;padding:7px 12px;border-radius:7px;border:0;background:#3b6fd4;color:#fff;cursor:pointer}</style></head>
+<style>body{width:290px;margin:0;padding:16px;font:14px/1.5 system-ui,sans-serif;background:#1c1f26;color:#e9ebf0}h1{font-size:16px;margin:0 0 8px}p{margin:0 0 10px;color:#c3c8d3}#status{padding:8px 10px;border-radius:7px;background:#2d3340;color:#fff}button{font:inherit;padding:7px 12px;border-radius:7px;border:0;background:#3b6fd4;color:#fff;cursor:pointer}.foot{margin:12px 0 0;font-size:12px}a{color:#9db9f2}</style></head>
 <body>
   <h1>Open Chess Review</h1>
   <p id="status" role="status">Checking this tab…</p>
-  <p>Open a <b>finished</b> game on lichess.org or chess.com and click <b>Review game</b> at the bottom of the page.</p>
+  <p>Open a <b>finished</b> game on <span id="sites"></span> and click <b>Review game</b> at the bottom of the page.</p>
   <p>It stays off while a live game is open in any tab.</p>
-  <button id="allow" hidden>Allow access to both sites</button>
+  <button id="allow" hidden>Allow access</button>
+  <p class="foot"><a href="licenses.txt" target="_blank">Licenses</a> · <a href="privacy.txt" target="_blank">Privacy</a><br>Not affiliated with Chess.com or Lichess.</p>
   <script src="sites.js"></script>
   <script type="module" src="popup.js"></script>
 </body>

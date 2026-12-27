@@ -1,6 +1,11 @@
 // Fair-play guard: decides whether the engine may run at all.
 // Anything other than a clear "no live game anywhere" blocks it.
-export const SITE_PATTERNS = ['https://lichess.org/*', 'https://www.chess.com/*'];
+/** The sites this build of the extension supports, as listed in its manifest. */
+export const sitePatterns = api => api.runtime.getManifest().host_permissions;
+/** "lichess.org and chess.com" */
+export const siteNames = (api, word = 'and') =>
+  sitePatterns(api).map(p => new URL(p.replace('*', '')).hostname.replace('www.', '')).join(` ${word} `);
+
 const SAFE_STATES = new Set(['none', 'finished', 'unsupported']);
 
 export const withTimeout = (promise, ms) =>
@@ -11,8 +16,9 @@ export const withTimeout = (promise, ms) =>
  * `onBlocker` hears each reason as soon as it is known, without waiting for slower tabs.
  */
 export async function findBlockers(api, parseUrl, onBlocker = () => {}, timeoutMs = 1500) {
-  if (!(await api.permissions.contains({ origins: SITE_PATTERNS }))) return [{ kind: 'permission' }];
-  const tabs = await api.tabs.query({ url: SITE_PATTERNS });
+  const sites = sitePatterns(api);
+  if (!(await api.permissions.contains({ origins: sites }))) return [{ kind: 'permission' }];
+  const tabs = await api.tabs.query({ url: sites });
   const check = async tab => {
     const refs = [tab.url, tab.pendingUrl].filter(Boolean).map(parseUrl).filter(Boolean);
     if (!refs.length) return null;
