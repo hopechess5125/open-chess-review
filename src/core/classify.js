@@ -17,9 +17,9 @@ export const LABELS = {
   blunder: { name: 'Blunder', symbol: '??', color: '#d13b36' },
 };
 
-// Winning chances lost, in percent. Chess.com's published bands, except that its reviews already call a
-// move a Mistake from about 8, not 10.
-export const BANDS = [[2, 'excellent'], [5, 'good'], [8, 'inaccuracy'], [20, 'mistake'], [Infinity, 'blunder']];
+// Winning chances lost, in percent. Chess.com's published limits are 10 for a Mistake and 20 for a Blunder; these
+// two agree better with the labels it really gives (measured in games of players rated around 1900).
+export const BANDS = [[2, 'excellent'], [5, 'good'], [8, 'inaccuracy'], [25, 'mistake'], [Infinity, 'blunder']];
 
 const NEARLY_BEST = 3;        // a Brilliant move may be this far from the best one
 const ONLY_MOVE_GAP = 15;     // second-best move is at least this much worse
@@ -27,7 +27,10 @@ const NOT_LOSING = 35;        // a Brilliant move must leave at least these winn
 const ALREADY_WON = 95;       // no Brilliant when already this far ahead, unless it forces checkmate
 const FEW_PIECES = 4;         // a piece for a pawn is routine with this few pieces left (no kings, pawns)
 const ALREADY_WINNING = 90;   // no Brilliant when an ordinary move also wins
-const STILL_FINE = 40;        // a Miss throws away a chance but does not lose
+const STILL_FINE = 40;        // a Great move does not leave the player losing
+const CHANCE_GIVEN = 10;      // a Miss: the opponent's last move lost at least this much...
+const CHANCE = 45;            // ...which gave the player an equal or winning position...
+const CHANCE_LOST = 8;        // ...and the answer lost more than this
 const BLUNDERED = 15;         // the opponent's last move lost at least this much
 const REAL_CHOICE = 5;        // in Antichess, choosing between a few compulsory captures is not Great
 const PUNISHING_GAP = 5;      // the best answer to a blunder beats the next move by this much
@@ -120,6 +123,6 @@ export function classify(m) {
   }
   // As good as the engine's own choice. A slower checkmate than possible also loses nothing, but is not the best move.
   if (m.isBest || (m.loss === 0 && m.bestScore.mate === undefined)) return 'best';
-  if (m.opponentLoss >= 10 && m.loss >= 10 && m.winAfter >= STILL_FINE) return 'miss';
+  if (m.opponentLoss >= CHANCE_GIVEN && m.winBefore >= CHANCE && m.loss > CHANCE_LOST) return 'miss';
   return BANDS.find(([limit]) => m.loss <= limit)[1];
 }
