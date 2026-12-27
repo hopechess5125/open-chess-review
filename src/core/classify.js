@@ -17,8 +17,9 @@ export const LABELS = {
   blunder: { name: 'Blunder', symbol: '??', color: '#d13b36' },
 };
 
-// Winning chances lost, in percent. These are Chess.com's published bands.
-export const BANDS = [[2, 'excellent'], [5, 'good'], [10, 'inaccuracy'], [20, 'mistake'], [Infinity, 'blunder']];
+// Winning chances lost, in percent. Chess.com's published bands, except that its reviews already call a
+// move a Mistake from about 8, not 10.
+export const BANDS = [[2, 'excellent'], [5, 'good'], [8, 'inaccuracy'], [20, 'mistake'], [Infinity, 'blunder']];
 
 const NEARLY_BEST = 3;        // a Brilliant move may be this far from the best one
 const ONLY_MOVE_GAP = 15;     // second-best move is at least this much worse
@@ -103,7 +104,7 @@ const completesTrade = ({ move, previous }) => Boolean(move.captured && previous
   && VALUE[move.captured] === VALUE[previous.captured]);
 
 /**
- * m: {before, after, move, score, winBefore, winAfter, loss, secondWin, isBest, inBook,
+ * m: {before, after, move, score, winBefore, winAfter, loss, secondWin, isBest, bestScore, inBook,
  *     legalMoves, opponentLoss, previous}
  */
 export function classify(m) {
@@ -117,7 +118,8 @@ export function classify(m) {
 
     if (greatReason(m)) return 'great';
   }
-  if (m.isBest) return 'best';
+  // As good as the engine's own choice. A slower checkmate than possible also loses nothing, but is not the best move.
+  if (m.isBest || (m.loss === 0 && m.bestScore.mate === undefined)) return 'best';
   if (m.opponentLoss >= 10 && m.loss >= 10 && m.winAfter >= STILL_FINE) return 'miss';
   return BANDS.find(([limit]) => m.loss <= limit)[1];
 }

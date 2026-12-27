@@ -463,7 +463,9 @@ function renderCoach() {
       onclick: () => { stopPlaying(); preview = { line, index }; draw(); guard(); },
     }, san)));
   if (m.afterShown.length) parts.push(lineRow(`After ${m.move.san}:`, m.afterShown));
-  if (m.bestShown.length && !wonBy(m.after) && !lostBy(m.after)) parts.push(lineRow(m.afterShown.length ? 'Better:' : 'Best line:', m.bestShown));
+  if (m.bestShown.length && !wonBy(m.after) && !lostBy(m.after)) {
+    parts.push(lineRow(m.afterShown.length ? 'Better:' : m.label === 'best' && !m.isBest ? 'Also good:' : 'Best line:', m.bestShown));
+  }
   if (preview) parts.push(el('div', { class: 'line' }, el('button', { onclick: () => { preview = null; draw(); } }, 'Back to game')));
   box.replaceChildren(...parts);
 }
@@ -479,7 +481,7 @@ function boardShapes() {
       html: `<circle cx="84" cy="16" r="19" fill="${color}" stroke="#fff" stroke-width="2"/><text x="84" y="24" text-anchor="middle" font-size="22" font-weight="800" font-family="system-ui,sans-serif" fill="#fff">${symbol}</text>`,
     },
   }];
-  if (!m.isBest && m.label !== 'book') {
+  if (!m.isBest && m.label !== 'book' && m.label !== 'best') {
     const best = uciMove(m.bestUci);
     if (best.drop) {
       shapes.push({ orig: best.to, brush: 'green' },

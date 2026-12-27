@@ -11,9 +11,13 @@ try { accepted = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { if (e.cod
 
 const change = (n, old) => (n === old ? `${n}` : `${old} -> ${n}`);
 for (const group of GROUPS) {
+  const { countsOff, ...labels } = Object.fromEntries(Object.entries(now[group].totals).map(([name, t]) =>
+    [name, Object.fromEntries(Object.entries(t).map(([kind, n]) => [kind, change(n, accepted[group].totals[name][kind])]))]));
   console.log(`\n${group}`);
-  console.table(Object.fromEntries(Object.entries(now[group].totals).map(([name, t]) =>
-    [name, Object.fromEntries(Object.entries(t).map(([kind, n]) => [kind, change(n, accepted[group].totals[name][kind])]))])));
+  console.table(labels);
+  if (!countsOff) continue;
+  console.log('How far our number of moves per label is from the tables of Chess.com, for both players:');
+  console.table(countsOff);
 }
 const [before, after] = [accepted, now].map(s => new Set(s.study.differences));
 for (const d of before) if (!after.has(d)) console.log(`no longer: ${d}`);
