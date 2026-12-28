@@ -5,7 +5,7 @@ const TELLING = new Set(['brilliant', 'great', 'miss']);
 const COSTLY_LOSS = 4;   // percent of winning chances
 const ROUNDS = 2;        // a deeper look at one move can make its neighbor critical
 
-const isCritical = m => !m.inBook && (m.loss >= COSTLY_LOSS || TELLING.has(m.label));
+const isCritical = m => m.label !== 'book' && (m.loss >= COSTLY_LOSS || TELLING.has(m.label));
 const weight = m => (TELLING.has(m.label) ? 100 : 0) + m.loss;
 
 /** Indexes of the positions before and after every critical move, the most telling moves first. */

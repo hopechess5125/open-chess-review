@@ -19,7 +19,8 @@ export const LABELS = {
 
 // Winning chances lost, in percent. Chess.com's published limits are 10 for a Mistake and 20 for a Blunder; these
 // two agree better with the labels it really gives (measured in games of players rated around 1900).
-export const BANDS = [[2, 'excellent'], [5, 'good'], [8, 'inaccuracy'], [25, 'mistake'], [Infinity, 'blunder']];
+const BLUNDER = 25;
+export const BANDS = [[2, 'excellent'], [5, 'good'], [8, 'inaccuracy'], [BLUNDER, 'mistake'], [Infinity, 'blunder']];
 
 const NEARLY_BEST = 3;        // a Brilliant move may be this far from the best one
 const ONLY_MOVE_GAP = 15;     // second-best move is at least this much worse
@@ -111,7 +112,7 @@ const completesTrade = ({ move, previous }) => Boolean(move.captured && previous
  *     legalMoves, opponentLoss, previous}
  */
 export function classify(m) {
-  if (m.inBook) return 'book';
+  if (m.inBook && m.loss <= BLUNDER) return 'book';   // a known way to lose a piece is still a Blunder
   if (m.legalMoves === 1) return 'forced';
 
   if (m.isBest || m.loss <= NEARLY_BEST) {
