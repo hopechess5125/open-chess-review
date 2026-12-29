@@ -245,7 +245,7 @@ export function playLine(start, line, us, maxPlies = 8) {
 
 /**
  * The start of an engine line for showing to people: about `max` moves, but never
- * ending in the middle of a trade. Returns [{san, fen, from, to}].
+ * ending in the middle of a trade. Returns [{uci, san, fen, from, to}].
  */
 export function shownLine(start, line, max) {
   const chess = copy(start);
@@ -255,7 +255,7 @@ export function shownLine(start, line, max) {
     let m;
     try { m = chess.move(uciMove(uci)); } catch { break; }
     const open = !!m.captured && exchange(chess, m.to) > 0;
-    shown.push({ san: m.san, fen: chess.fen(), from: m.from, to: m.to, open });
+    shown.push({ uci, san: m.san, fen: chess.fen(), from: m.from, to: m.to, open });
   }
   // The engine's line ran out first: stop before the trade starts.
   while (shown.length > 1 && shown.at(-1).open) shown.pop();

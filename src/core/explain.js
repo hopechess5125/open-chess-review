@@ -88,6 +88,19 @@ function blasts(chess) {
 }
 const KING_LOST = VALUE.k / 2;   // a blast worth more than this destroys the king
 
+/** Atomic: how the line goes on against the king when the opponent takes the piece that just moved; null if it does not. */
+function pointOfOffer(after, move, line) {
+  if (!line[2]) return null;
+  const chess = copy(after);
+  const taken = chess.move(uciMove(line[1]));
+  if (!taken.captured || taken.to !== move.to) return null;
+  const next = copy(chess);
+  const answer = next.move(uciMove(line[2]));
+  const win = wonBy(next);
+  const why = win ? WINS[win] : variantStrength(chess, next, move.color);
+  return why && `after ${bare(taken.san)}, ${bare(answer.san)} ${why}`;
+}
+
 /**
  * Atomic has its own reasons: nothing can be recaptured, protecting a piece is pointless, and
  * a king is lost to an explosion next to it. So the reasons of normal chess are not used here.
@@ -320,7 +333,11 @@ export function strengths(before, uci, line, score, previous) {
   const backAfter = exchange(after, move.to);
   const special = variantStrength(before, after, us);
   if (special) return special + (profit ? `, winning ${profit}` : '');
-  if (before instanceof Atomic) return atomicStrength(before, after, move, profit);
+  if (before instanceof Atomic) {
+    const reason = atomicStrength(before, after, move, profit);
+    const point = pointOfOffer(after, move, line);
+    return point && !move.exploded ? `${reason ?? `offers the ${NAME[move.piece]}`}, and ${point}` : reason;
+  }
   const drops = before instanceof Crazyhouse;
   // Pieces in hand make checkmate a danger at any time. A check only delays it.
   const danger = drops && !after.inCheck() ? mateNow(passTurn(before)) : null;
@@ -578,6 +595,8 @@ function positionalWeakness(before, after, move) {
 
 export const WEAK = new Set(['inaccuracy', 'mistake', 'miss', 'blunder']);
 
+const LOST = 15;   // winning chances of a position that is as good as lost
+
 /** One or two sentences for a reviewed move. */
 export function explain(m) {
   const { san } = m.move;
@@ -611,6 +630,7 @@ export function explain(m) {
 
   const reason = why();
   const first = reason ? `${san} ${reason}.`
+    : m.winAfter < LOST ? `${san} ${m.loss === 0 ? 'is as good as any other move, but' : 'changes little:'} ${SIDE[m.move.color]} is already losing.`
     : m.isBest ? `${san} is the engine's first choice. There is no immediate tactic; it keeps the position at ${formatScore(m.whiteAfter)}.`
       : `${san} is a sound move that keeps the position at ${formatScore(m.whiteAfter)}.`;
   if (m.label === 'great') {

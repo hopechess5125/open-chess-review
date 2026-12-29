@@ -56,3 +56,6 @@ export function formatScore(score) {
   const v = score.cp / 100;
   return `${v > 0 ? '+' : ''}${v.toFixed(1)}`;
 }
+
+/** The same for the narrow evaluation bar: "-10" instead of "-10.1". */
+export const shortScore = score => formatScore(score).replace(/(\d\d)\.\d$/, '$1');

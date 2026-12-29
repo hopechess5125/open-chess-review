@@ -38,7 +38,7 @@ export function mergeDeeper(evals, deeper) {
 export async function deepen({ played, evals, openings, deeper, search }) {
   let best = mergeDeeper(evals, deeper);
   for (let round = 0; round < ROUNDS; round++) {
-    const { moves } = buildReview(played, best, openings, { labelsOnly: true });
+    const { moves } = buildReview(played, best, openings, { explainFrom: Infinity });
     const jobs = criticalPositions(moves).filter(i => !deeper.has(i) && !isExact(evals[i]))
       .map(index => ({ index, fen: played.fens[index] }));
     if (!jobs.length) break;

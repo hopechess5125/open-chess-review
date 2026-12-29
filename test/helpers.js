@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import '../src/sites.js';
 import { analysePositions } from '../src/core/engine.js';
 import { buildReview, finalPosition, replay } from '../src/core/review.js';
+import { completeLines } from '../src/core/lines.js';
 import { variantOf } from '../src/core/variants.js';
 import { createWorker } from './node-worker.js';
 
@@ -16,12 +17,12 @@ export async function analyse(game, depth) {
   const played = replay(game);
   const { engine, options } = variantOf(game);
   const evals = played.boards.map(finalPosition);
-  const jobs = played.fens.map((fen, index) => ({ fen, index })).filter(j => !evals[j.index]);
-  await analysePositions(jobs, {
-    depth, workers: 4, options, createWorker: () => createWorker(engine), signal: new AbortController().signal,
-    onResult: (i, r) => { evals[i] = r; },
+  const search = (jobs, onResult) => analysePositions(jobs, {
+    depth, workers: 4, options, createWorker: () => createWorker(engine), signal: new AbortController().signal, onResult,
   });
-  return evals;
+  const jobs = played.fens.map((fen, index) => ({ fen, index })).filter(j => !evals[j.index]);
+  await search(jobs, (i, r) => { evals[i] = r; });
+  return completeLines({ played, evals, search });
 }
 
 export async function reviewGame(game, depth = 12) {

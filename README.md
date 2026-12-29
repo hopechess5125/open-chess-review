@@ -48,12 +48,18 @@ Variants that use Fairy-Stockfish have Fast and Standard. Until you choose a dep
 about a minute on your computer uses Fast, and looks at critical positions at Standard depth for the rest of that minute.
 Click a move in one of the engine's lines to see it on the board; the evaluation bar follows the line.
 
+**Try your own moves:** move any piece, by dragging or clicking, in any position of the game or of a line. Your moves get a score, a
+label and an explanation like the game's moves, and **Show the answer** plays the engine's best reply. In Crazyhouse, click a
+piece in hand and then a square; in Chess960, castle by moving the king onto the rook. **Back to game** returns. Your own lines
+change nothing in the report or in what is saved.
+
 ## Fair play
 
 - The button appears only when the site itself says the game is over.
 - The engine starts only when no open tab holds a live game. An unclear answer, or none within 1.5 seconds, counts as live.
 - If a live game appears during a review, the engine is stopped and the review is covered until that game ends.
 - Free analysis boards and studies are not supported on purpose: a live position could be pasted there.
+- Your own moves can only start from a finished game. That still lets you try out an opening, so it pauses for live games like everything else.
 - Chess.com's pages for playing (`/play`, `/live`, variants and similar, in any language) always count as a live game, also against bots and coaches.
 - Pages with a live or unclear game get no button at all; the toolbar popup says why.
 - It cannot see games in another browser, a private window or another device.

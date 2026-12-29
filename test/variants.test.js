@@ -162,6 +162,15 @@ test('Atomic explanations talk about explosions', () => {
   assert.match(say('8/8/8/8/8/4k3/8/3K3r w - - 0 1', 'd1d2'), /^brings the kings next to each other/);
 });
 
+test('Atomic: a move that offers a piece says what happens when it is taken', () => {
+  const start = replay({ variant: 'atomic', moves: ['Nf3', 'f6', 'd4', 'd5'] }).boards.at(-1);
+  const threat = 'threatens to blow up a rook, a knight and a pawn for a knight with Nxh7';
+  assert.equal(strengths(start, 'f3g5', ['f3g5', 'f6g5', 'c1g5'], { cp: 100 }), `${threat}, and after fxg5, Bg5 threatens to blow up the king with Bxe7`);
+  assert.equal(strengths(start, 'f3g5', ['f3g5', 'f6g5', 'c1g5', 'b8c6', 'g5e7'], { cp: 100 }).includes(threat), true);
+  assert.equal(strengths(start, 'f3g5', ['f3g5', 'f6g5', 'b1a3'], { cp: 100 }), threat);   // the line shows no such point
+  assert.equal(strengths(start, 'f3g5', ['f3g5'], { cp: 100 }), threat);
+});
+
 test('Atomic: only a costly sacrifice counts for Brilliant', () => {
   const offer = (fen, uci) => {
     const before = new Atomic(fen);

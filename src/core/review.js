@@ -37,9 +37,9 @@ const scoreOf = line => (line.mate !== undefined ? { mate: line.mate } : { cp: l
 
 /**
  * evals[i] = engine result for boards[i], scored for the side to move there.
- * labelsOnly skips the explanations, which take most of the time.
+ * Moves before explainFrom only get a label, because the explanations take most of the time.
  */
-export function buildReview({ boards, fens, moves }, evals, openings, { labelsOnly = false } = {}) {
+export function buildReview({ boards, fens, moves }, evals, openings, { explainFrom = 0 } = {}) {
   const white = i => {
     const s = scoreOf(evals[i].lines[0]);
     return fens[i].split(' ')[1] === 'w' ? s : negate(s);
@@ -79,7 +79,7 @@ export function buildReview({ boards, fens, moves }, evals, openings, { labelsOn
     m.bestSan = m.bestShown[0]?.san;
     m.label = classify(m);
     reviewed.push(m);
-    if (labelsOnly) return;
+    if (i < explainFrom) return;
     m.sacrifice = m.label === 'brilliant' ? sacrificed(before, after, move, score) : null;
     m.flaw = WEAK.has(m.label) ? weaknesses(m) : null;
     m.afterShown = WEAK.has(m.label) ? shownLine(after, m.afterLine, shownMoves(score)) : [];

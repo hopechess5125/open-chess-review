@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Chess } from '../src/vendor/chess.js';
 import { read } from './helpers.js';
-import { gameAccuracy, winPercent } from '../src/core/score.js';
+import { gameAccuracy, winPercent, shortScore } from '../src/core/score.js';
 import { parseInfo } from '../src/core/engine.js';
 import { shownLine, alreadyHanging, capturable, exchange, isPassedPawn, motifs, playLine } from '../src/core/tactics.js';
 import { BANDS, classify, sacrificed } from '../src/core/classify.js';
@@ -10,7 +10,7 @@ import { strengths } from '../src/core/explain.js';
 import { divide, phaseAccuracy } from '../src/core/phases.js';
 import { nextKeyMoment } from '../src/core/key-moments.js';
 import { projectedMs, roughly, sampleFirst } from '../src/core/speed.js';
-import { replay } from '../src/core/review.js';
+import { buildReview, replay } from '../src/core/review.js';
 
 const motifsOf = (fen, san) => {
   const before = new Chess(fen);
@@ -166,4 +166,16 @@ test('speed check: samples the whole game and projects the total time', () => {
   assert.equal(projectedMs({ elapsed: 10000, done: 0, running: 1, total: 72 }), 1440000);   // nothing finished yet
   assert.equal(projectedMs({ elapsed: 3000, done: 3, running: 0, total: 3 }), 3000);
   assert.deepEqual([70000, 240000].map(roughly), ['over a minute', 'about 4 minutes']);
+});
+
+test('the evaluation bar shows who is better, in a few characters', () => {
+  const shown = [{ cp: -250 }, { cp: 110 }, { cp: 0 }, { cp: -1010 }, { cp: 996 }, { cp: 2340 }, { mate: -3 }, { mate: 12 }].map(shortScore);
+  assert.deepEqual(shown, ['-2.5', '+1.1', '0.0', '-10', '+10', '+23', '-M3', 'M12']);
+});
+
+test('a quiet move in a lost position is not praised', () => {
+  const chess = new Chess('7k/8/8/8/8/6qq/8/K7 w - - 0 1');
+  const { moves } = buildReview({ boards: [chess, new Chess('7k/8/8/8/8/6qq/K7/8 b - - 1 1')], fens: ['7k/8/8/8/8/6qq/8/K7 w - - 0 1', '7k/8/8/8/8/6qq/K7/8 b - - 1 1'],
+    moves: [new Chess(chess.fen()).move('Ka2')] }, [{ lines: [{ cp: -900, pv: ['a1b1'] }] }, { lines: [{ cp: 900, pv: ['g3b3'] }] }], {});
+  assert.equal(moves[0].text, 'Ka2 is as good as any other move, but White is already losing.');
 });
