@@ -14,7 +14,7 @@ const base = {
   manifest_version: 3,
   name: 'Open Chess Review',
   version,
-  description: `Free, unlimited game reviews with explanations for finished Lichess ${lichessOnly ? '' : 'and Chess.com '}games. No AI, no server.`,
+  description: `Free, unlimited game reviews with explanations for finished Lichess ${lichessOnly ? '' : 'and Chess.com '}games. No annoying AI or server to steal data.`,
   icons,
   action: { default_popup: 'popup.html', default_icon: icons },
   permissions: ['storage'],
@@ -28,7 +28,7 @@ const targets = {
     ...base,
     background: { scripts: ['background.js'] },
     browser_specific_settings: {
-      gecko: { id: '@open-chess-review', strict_min_version: '140.0', data_collection_permissions: { required: ['none'] } },
+      gecko: { id: '@openchessreview', strict_min_version: '140.0', data_collection_permissions: { required: ['none'] } },
     },
   },
 };
