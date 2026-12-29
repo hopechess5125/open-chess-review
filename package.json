@@ -5,8 +5,7 @@
   "type": "module",
   "license": "MIT AND GPL-3.0-or-later",
   "scripts": {
-    "test": "node --test test/*.test.js",
-    "score": "node scripts/score.mjs",
+    "test": "node --test */*.test.js",
     "build": "node scripts/build.mjs",
     "build:lichess-only": "node scripts/build.mjs --lichess-only",
     "check-engines": "node scripts/check-engines.mjs"

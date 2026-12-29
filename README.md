@@ -62,9 +62,17 @@ Click a move in one of the engine's lines to see it on the board; the evaluation
 
 - Winning chances, accuracy and the split into opening, middlegame and endgame: Lichess' published methods.
   Chess.com's accuracy formula is private.
-- Best to Blunder: Chess.com's published bands (2, 5, 10 and 20 percent of winning chances lost).
-- Brilliant, Great and Miss: our own approximation, checked against games with known Chess.com labels at Standard depth. Reviews at other depths can differ on a few moves. Chess.com does not publish its exact rules and also adjusts
-  for rating, so labels will be similar to theirs, not identical.
+- **Excellent, Good, Inaccuracy, Mistake, Blunder** depend only on how many points a move loses, in percent of winning
+  chances: up to 2, 5, 8, 25, and more than 25. Chess.com publishes 2, 5, 10 and 20; ours agree better with the labels
+  it really gives in games of players rated around 1900.
+- **Best** is the engine's choice, or another move that loses nothing. **Forced** is the only legal move.
+- **Miss**: the opponent's last move gave you an equal or winning position, and yours lost more than 8 points.
+- **Book** is a known opening move, unless it loses more than 25 points.
+- **Brilliant** (a good sacrifice) and **Great** (the one move that works) follow our own rules, compared with games
+  whose Chess.com labels are known.
+
+Chess.com does not publish its exact rules and also adjusts for rating, so labels will be similar to theirs, not
+identical. Reviews at other depths than Standard can differ on a few moves.
 
 ## Variants
 
@@ -98,10 +106,12 @@ Click a move in one of the engine's lines to see it on the board; the evaluation
 
 ```
 npm test         # needs Node 22+, nothing to install
-npm run score    # compares our labels with Chess.com's in 28 games, and with the last accepted rules
 npm run build    # writes dist/chrome and dist/firefox
 npm run check-engines   # are the bundled engines the ones listed in engines/SHA256SUMS?
 ```
+
+The tests include our labels in famous games. When you change the rules on purpose, run `node scripts/save-games.mjs`
+and check what changed in `test/fixtures/famous-games.json`.
 
 `src/sites.js` holds everything site-specific, `src/core/` the rules, `src/review-page.js` the interface.
 

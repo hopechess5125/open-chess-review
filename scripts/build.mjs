@@ -28,7 +28,7 @@ const targets = {
     ...base,
     background: { scripts: ['background.js'] },
     browser_specific_settings: {
-      gecko: { id: 'open-chess-review@local', strict_min_version: '140.0', data_collection_permissions: { required: ['none'] } },
+      gecko: { id: '@open-chess-review', strict_min_version: '140.0', data_collection_permissions: { required: ['none'] } },
     },
   },
 };
