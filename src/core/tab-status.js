@@ -15,7 +15,7 @@ export async function describeTab(api, parseUrl, tab, timeoutMs = 12000) {
     return 'The extension is not running on this page yet. Reload this page (F5).';
   }
   switch (answer?.state) {
-    case 'finished': return 'Finished game found. Click "Review game" at the bottom of the page.';
+    case 'finished': return 'Finished game found. Click the review button at the bottom of the page.';
     case 'live': return 'This game is still in progress. Reviews stay off until it is over.';
     case 'unsupported': return `This game cannot be reviewed: ${answer.reason}.`;
     case 'none': return 'The site has no game at this address.';

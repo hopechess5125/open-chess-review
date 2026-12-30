@@ -8,6 +8,8 @@
   const LICHESS_LIVE = new Set(['created', 'started']);
   // The kinds of chess that can be reviewed; the names are the keys of VARIANTS in core/variants.js.
   const LICHESS_VARIANTS = { standard: 'standard', fromPosition: 'standard', chess960: 'chess960', threeCheck: 'threeCheck', kingOfTheHill: 'kingOfTheHill', atomic: 'atomic', crazyhouse: 'crazyhouse', antichess: 'antichess', horde: 'horde', racingKings: 'racingKings' };
+  // Chess.com's names, in lower case, as in its addresses and PGN.
+  const CHESSCOM_VARIANTS = { atomic: 'atomic' };
   // Lichess pages whose path happens to look like an 8-character game id.
   const LICHESS_PAGES = new Set(['analysis', 'training', 'practice', 'features']);
 
@@ -15,11 +17,13 @@
   const LANGUAGE = /^\/[a-z]{2,3}(?:-[a-zA-Z0-9]{2,4})?(?=\/)/;
   /**
    * Chess.com pages where a game may be going on, bots and coaches included. A game can start here before the
-   * address changes to its own page, and nothing on the variants pages says whether a game is over.
+   * address changes to its own page.
    */
   const CHESSCOM_PLAY = /^\/(?:play|live|variants|4-player-chess|game|daily\/game)(?:\/|$)/;
+  /** A variant game gets the number of the shown move in its address, but only after it has ended. */
+  const CHESSCOM_VARIANT_OVER = /^\/variants\/(?:([\w-]+)\/)?game\/(\d+)\/\d+\/\d+\/?$/;
 
-  /** What a URL is: null (not a game), {playing:true}, or a game reference. */
+  /** What a URL is: null (not a game), {playing:true}, or a game reference. variantPage = the game is read from the page. */
   function parseUrl(href) {
     let url;
     try { url = new URL(href); } catch { return null; }
@@ -32,6 +36,8 @@
       const path = url.pathname.replace(LANGUAGE, '');
       const m = path.match(/^\/(?:analysis\/)?game\/(?:(live|daily)\/)?(\d+)(?:\/|$)/);
       if (m) return { site: 'chesscom', id: m[2], pool: m[1] || null, orientation: null };
+      const v = path.match(CHESSCOM_VARIANT_OVER);
+      if (v) return { site: 'chesscom', id: v[2], variantPage: url.pathname, variant: v[1] || null, orientation: null };
       if (CHESSCOM_PLAY.test(path)) return { site: 'chesscom', playing: true };
     }
     return null;
@@ -156,6 +162,71 @@
     };
   }
 
+  const PGN_TAG = /\[(\w+)\s+"([^"]*)"\]/g;
+  const PGN_TAGS = /(?:\[\w+\s+"[^"]*"\]\s*){3,}/g;
+  const PGN_RESULT = /^(?:1-0|0-1|1\/2-1\/2)/;
+  const PGN_SKIP = /^(?:\s+|\{[^}]*\}|\d+(?::[WB])?\.+)/;   // comments and numbers such as 9... or 9:W.
+  const PGN_MOVE = /^(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?/;
+  const PGN_ENDING = /^[A-Z](?=[\s{])/;   // how the game ended, e.g. R = resigned; not a move
+
+  /** The moves up to the result, or null when something else comes first. */
+  function readMoves(text, result) {
+    const moves = [];
+    let ended = false;
+    for (let rest = text; rest;) {
+      const end = rest.match(PGN_RESULT);
+      if (end) return end[0] === result ? moves : null;
+      const skip = rest.match(PGN_SKIP);
+      const move = !skip && !ended && rest.match(PGN_MOVE);
+      const ending = !skip && !move && !ended && rest.match(PGN_ENDING);
+      if (move) moves.push(move[0]);
+      if (ending) ended = true;
+      const found = skip || move || ending;
+      if (!found) return null;
+      rest = rest.slice(found[0].length);
+    }
+    return null;
+  }
+
+  /**
+   * A finished Chess.com variant game, from the PGN somewhere in the page's text: only the text counts, not where
+   * it is. Without a PGN the answer has no game; the page may only add it when its PGN tab is open.
+   */
+  function readVariantPage(ref, doc) {
+    const unsupported = reason => ({ state: 'unsupported', reason });
+    const variantOf = name => (Object.hasOwn(CHESSCOM_VARIANTS, name.toLowerCase()) ? CHESSCOM_VARIANTS[name.toLowerCase()] : null);
+    if (ref.variant && !variantOf(ref.variant)) return unsupported('This Chess.com variant cannot be reviewed yet');
+    for (const text of [doc.body.textContent, ...[...doc.querySelectorAll('textarea, input')].map(e => e.value)]) {
+      for (const block of text.matchAll(PGN_TAGS)) {
+        const tags = Object.fromEntries([...block[0].matchAll(PGN_TAG)].map(m => [m[1], m[2]]));
+        if (!tags.Site?.endsWith(`/game/${ref.id}`)) continue;
+        if (tags.GameOver !== '1') return { state: 'live' };
+        const variant = variantOf(tags.Variant || '');
+        if (!variant) return unsupported('This Chess.com variant cannot be reviewed yet');
+        const moves = readMoves(text.slice(block.index + block[0].length), tags.Result);
+        if (!moves) return unsupported('The moves of this game could not be read');
+        if (moves.length < 2) return unsupported('Too few moves to review');
+        return {
+          state: 'finished',
+          game: {
+            finished: true,
+            site: 'chesscom',
+            variant,
+            id: ref.id,
+            url: `https://www.chess.com${ref.variantPage}`,
+            orientation: 'white',
+            white: { name: tags.White || 'White', title: '', rating: Number(tags.WhiteElo) || null },
+            black: { name: tags.Black || 'Black', title: '', rating: Number(tags.BlackElo) || null },
+            result: tags.Result.replace('1/2-1/2', '½-½'),
+            startFen: tags.FEN ? tags.FEN.split(' ').slice(0, 6).join(' ') : null,   // Chess.com adds fields of its own
+            moves,
+          },
+        };
+      }
+    }
+    return { state: 'finished' };
+  }
+
   /** Whether Lichess shows a result on the page. Only a hint to ask now: readGame decides whether the game is over. */
   const showsResult = (ref, doc) => ref?.site === 'lichess' && Boolean(doc.querySelector('.result-wrap'));
 
@@ -181,5 +252,5 @@
     }
   }
 
-  globalThis.OCR_SITES = { parseUrl, readGame, decodeTcn, fetchGame, candidates, boardSide, showsResult };
+  globalThis.OCR_SITES = { parseUrl, readGame, decodeTcn, fetchGame, readVariantPage, candidates, boardSide, showsResult };
 })();

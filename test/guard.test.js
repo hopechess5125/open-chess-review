@@ -27,6 +27,12 @@ test('a live game in any tab blocks', async () => {
 test('a Chess.com variants page blocks', async () => {
   assert.deepEqual(await kinds([{ id: 1, url: 'https://www.chess.com/variants/atomic/game/123' }], {}), ['live']);
 });
+test('a finished Chess.com variant game does not block, unless its PGN says it is not over', async () => {
+  const url = 'https://www.chess.com/variants/atomic/game/123/45/1';
+  assert.deepEqual(await kinds([{ id: 1, url }], { 1: { state: 'finished' } }), []);
+  assert.deepEqual(await kinds([{ id: 1, url }], { 1: { state: 'live' } }), ['live']);
+  assert.deepEqual(await kinds([{ id: 1, url }], {}), ['unclear']);
+});
 test('a live game at the newer lichess address blocks', async () => {
   const url = 'https://lichess.org/game/AbCd1234';
   assert.deepEqual(await kinds([{ id: 1, url }], { 1: { state: 'live' } }), ['live']);

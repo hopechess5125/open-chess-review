@@ -9,6 +9,7 @@ import { NAME, uciMove, uciOf } from './core/tactics.js';
 import { deepen } from './core/critical.js';
 import { completeLines } from './core/lines.js';
 import { destinations, dropSquares, judgeLast, movesBetween, pathOf, stepOf } from './core/explore.js';
+import { TIPS, TIP_MS } from './core/tips.js';
 import { DECIDE_MS, PATIENCE_MS, projectedMs, roughly, sampleFirst } from './core/speed.js';
 import { formatScore, negate, shortScore, winPercent } from './core/score.js';
 import { LABELS } from './core/classify.js';
@@ -151,10 +152,20 @@ async function judge() {
   if (beside() !== line) guard();   // meanwhile another move of the line was picked
 }
 
+/** Shows the tips one after the other, from a random one on. */
+function startTips() {
+  const tips = TIPS.filter(t => !t.includes('Chess.com') || siteNames(chrome).includes('chess.com'));
+  let at = Math.floor(Math.random() * tips.length);
+  const show = () => { $('tip').textContent = `💡 ${tips[at++ % tips.length]}`; };
+  show();
+  setInterval(show, TIP_MS);
+}
+
 async function analyse() {
   const mine = new AbortController();
   run = mine;
   $('progress').hidden = false;
+  $('tip').hidden = false;
   $('retry').hidden = true;
   const todo = played.fens.map((fen, index) => ({ fen, index })).filter(j => !evals[j.index]);
   // Unless the user chose the depth, the first positions show whether this computer is fast enough for it.
@@ -206,6 +217,7 @@ async function analyse() {
     timing = false;
     if (run !== mine) return;
     $('retry').hidden = false;
+    $('tip').hidden = true;
     $('progress-text').textContent = `The analysis failed: ${e.message}`;
     console.error(e);
   }
@@ -787,6 +799,7 @@ async function start() {
   bindControls();
   renderSwitch();
   watchTabs();
+  startTips();
   restart();
 }
 

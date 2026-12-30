@@ -7,6 +7,7 @@ Open Chess Review has no server, no account, no ads and no tracking. We receive 
 - **The game in your tab.** On a game page, the extension asks that same site (lichess.org or www.chess.com) for the
   game's data: moves, result, player names and ratings. Your browser sends this request the way the site's own pages do,
   with your login on that site. The extension asks as soon as the page is open, to know whether the game is over.
+  Finished variant games on www.chess.com are read from the text of the page instead, without a request.
 - **Your open tabs on these two sites.** Their addresses and titles are used to make sure that no live game is running.
   It cannot see tabs on other sites.
 

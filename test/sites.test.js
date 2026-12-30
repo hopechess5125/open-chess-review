@@ -23,6 +23,14 @@ test('recognises game addresses', () => {
     'play', 'play/online', 'de/play/online', 'pt-BR/play/online/new', 'fil/variants', 'play/computer', 'play/coach', 'es/play/friend',
     'live', 'live/game/123', 'daily/game/123', '4-player-chess', 'game', 'game/computer/123', 'de/game/abc', 'game/123abc',
   ]) assert.deepEqual(p(`https://www.chess.com/${page}`), { site: 'chesscom', playing: true }, page);
+  for (const page of ['variants/atomic/game/123', 'variants/atomic/game/123/', 'variants/atomic/game/123/45', 'variants/atomic/45/1']) {
+    assert.equal(p(`https://www.chess.com/${page}`).playing, true, page);
+  }
+  for (const page of ['variants/atomic/game/123/45/1', 'de/variants/atomic/game/123/18/3', 'variants/game/123/0/1/']) {
+    const ref = p(`https://www.chess.com/${page}`);
+    assert.equal(ref.playing, undefined, page);
+    assert.equal(ref.id, '123', page);
+  }
   assert.equal(p('https://www.chess.com/pt-BR/game/live/123').id, '123');
   for (const page of ['', 'home', 'de/home', 'games', 'games/archive/x', 'article/variants', 'article/play', 'player/live', 'analysis', 'news/view/play']) {
     assert.equal(p(`https://www.chess.com/${page}`), null, page);

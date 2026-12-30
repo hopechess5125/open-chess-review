@@ -60,6 +60,7 @@ button:disabled { opacity: .45; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .coach { margin: 0 14px 14px; padding: 14px 16px; background: var(--raised); border-radius: 10px; }
 .coach p { margin: 0 0 10px; }
+#tip { margin: 8px 0 0; font-size: 14px; }
 #coach { min-height: 172px; }
 #coach p { font-size: 16px; }
 progress { width: 100%; accent-color: var(--accent); }

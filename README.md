@@ -3,7 +3,7 @@
 Free, unlimited game reviews with explanations for **finished** games on lichess.org and chess.com.
 Chrome and Firefox. No AI, no server: Stockfish runs on your own computer, and every sentence comes from fixed rules.
 
-On Lichess it also reviews every variant: **Chess960**, **Three-check**, **King of the Hill**, **Atomic**, **Crazyhouse**, **Antichess**, **Horde** and **Racing Kings**. Variants on Chess.com are not supported yet.
+On Lichess it also reviews every variant: **Chess960**, **Three-check**, **King of the Hill**, **Atomic**, **Crazyhouse**, **Antichess**, **Horde** and **Racing Kings**. On Chess.com it reviews **Atomic**; its other variants are not supported yet.
 
 Not affiliated with, endorsed by or sponsored by Chess.com or Lichess.
 
@@ -39,6 +39,10 @@ Mozilla has signed. Firefox Developer Edition, Nightly and ESR can keep it witho
 ## Use
 
 If Firefox asks for it, click the extension's icon and then **Allow access**. Reload any Lichess or Chess.com tabs that were already open. Then open a finished game and click **Review game** (bottom right, or bottom left in wide Chess.com windows).
+
+**Chess.com variants only:** if you don't see the button 5 seconds after the game ends, refresh the page. If the button asks for it, open
+the game's **PGN** tab and click again.
+
 Keys: `←` `→` `Home` `End`, `K` for the next key moment and `F` to review from the other player's side.
 Key moments and the dots on the graph are those of the side being reviewed.
 Depth sets how far the engine looks: Fast (14), Standard (18, the default), Deep (18, then 22 for the critical
@@ -55,12 +59,14 @@ change nothing in the report or in what is saved.
 
 ## Fair play
 
-- The button appears only when the site itself says the game is over.
+- The button appears only when the site itself says the game is over. For Chess.com variants, the sign is the move number that
+  Chess.com adds to the address after the game, and the review opens only if the game's PGN also says it is over.
 - The engine starts only when no open tab holds a live game. An unclear answer, or none within 1.5 seconds, counts as live.
 - If a live game appears during a review, the engine is stopped and the review is covered until that game ends.
 - Free analysis boards and studies are not supported on purpose: a live position could be pasted there.
 - Your own moves can only start from a finished game. That still lets you try out an opening, so it pauses for live games like everything else.
 - Chess.com's pages for playing (`/play`, `/live`, variants and similar, in any language) always count as a live game, also against bots and coaches.
+  The only exception is a finished variant game, with that move number in its address.
 - Pages with a live or unclear game get no button at all; the toolbar popup says why.
 - It cannot see games in another browser, a private window or another device.
 
