@@ -61,8 +61,6 @@ test('nothing is guessed: unknown variants and unreadable or cut-off moves are r
     assert.equal(answer.game, undefined);
     assert.match(answer.reason, /could not be read/);
   }
-  const duck = sites.parseUrl('https://www.chess.com/variants/duck-chess/game/123/6/1');
-  assert.match(sites.readVariantPage(duck, page('')).reason, /variant/);
 });
 
 test('castling, promotions, captures and draws are read', () => {
@@ -70,4 +68,45 @@ test('castling, promotions, captures and draws are read', () => {
   const { game } = read(PGN.replace(/1\. Nf3[^]*/, moves).replace('"1-0"', '"1/2-1/2"'));
   assert.deepEqual(game.moves, ['O-O', 'exd8=Q+', 'O-O-O#', 'Rab1']);
   assert.equal(game.result, '½-½');
+});
+
+const USUAL = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const variantPgn = (name, fen, moves, result = '1-0', ending = 'Resigned') => PGN.replace('"Atomic"', `"${name}"`)
+  .replace(/FEN "[^"]*"/, `FEN "${fen}"`).replace(/1\. Nf3[^]*/, `${moves} ${result}`).replace('"1-0"', `"${result}"`).replace('"Resigned"', `"${ending}"`);
+
+test('every Chess.com variant that we know replays by its own rules', () => {
+  for (const [name, variant, fen, moves] of [
+    ['Atomic', 'atomic', `${USUAL} - - atm/a`, '1. e4 1... d5 2. exd5'],
+    ['Giveaway', 'antichess', `${USUAL} - - prm/p8qrbn#k gvw/a slm/w`, '1. e3 1... b5 2. Bxb5 2... T'],
+    ['Crazyhouse', 'crazyhouse', `&8&8a${USUAL} - - czh/a`, '1. e4 1... d5 2. exd5 2... Qxd5 3. @e4 3... @e6 4. exd5'],
+    ['King of the Hill', 'kingOfTheHill', 'rnbqkbnr/pppppppp/8/3^2^2a5/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', '1. e3 1... e6 2. Ke2 2... a6 3. Kd3 3... a5 4. Kd4#'],
+    ['3 Check', 'threeCheck', 'rnbq+3kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQ+3KBNR w KQkq - 0 1', '1. e4 1... f6 2. Qh5+ 2... g6 3. Qxg6+'],
+    ['Horde', 'horde', 'rnbqkbnr/pppppppp/8/1PP2PP1/PPPPPPPP/PPPPPPPP/PPPPPPPP/PPPPPPPP w kq - 0 1 - - bar/0/', '1. e5 1... d6 2. e4'],
+    ['Racing Kings', 'racingKings', '^8a8/8/8/8/8/8/krbnNBRK/qrbnNBRQ w 3:Q7:q - 0 1 - - tbo/a', '1. Kh3 1... Ka3 2. Kh4'],
+  ]) {
+    const { state, game, reason } = read(variantPgn(name, fen, moves));
+    assert.equal(state, 'finished', `${name}: ${reason}`);
+    assert.equal(game.variant, variant);
+    assert.ok(replay(game).moves.length === game.moves.length && game.moves.length >= 3, name);
+    const [board, ...rest] = fen.split(' ');
+    const custom = read(variantPgn(name, [board.replace('/8/', '/7P/').replace('/pppppppp/', '/ppppppp1/').replace('3^2', '2^3').replace('+3', '+5'), ...rest].join(' '), moves));
+    assert.match(custom.reason, /custom starting position/, name);
+  }
+});
+
+test('a dropped pawn gets its letter', () => {
+  const { game } = read(variantPgn('Crazyhouse', `&8&8a${USUAL}`, '1. @h6+ 1... Q@b3+ 2. N@e4#'));
+  assert.deepEqual(game.moves, ['P@h6+', 'Q@b3+', 'N@e4#']);
+});
+
+test('Giveaway: a pawn can become a king, but castling is not in our rules', () => {
+  assert.deepEqual(read(variantPgn('Giveaway', USUAL, '1. a8=K 1... b1=N')).game.moves, ['a8=K', 'b1=N']);
+  assert.match(read(variantPgn('Giveaway', USUAL, '1. O-O 1... b1=N')).reason, /castling/);
+});
+
+test('a variant game won on time', () => {
+  const won = (result, ending) => read(variantPgn('Atomic', USUAL, '1. e4 1... e5 2. T', result, ending)).game.wonOnTime;
+  assert.equal(won('0-1', 'Forfeit on time'), true);
+  assert.equal(won('1/2-1/2', 'Forfeit on time'), false);
+  assert.equal(won('0-1', 'Resigned'), false);
 });

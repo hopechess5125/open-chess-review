@@ -3,7 +3,7 @@
 Free, unlimited game reviews with explanations for **finished** games on lichess.org and chess.com.
 Chrome and Firefox. No AI, no server: Stockfish runs on your own computer, and every sentence comes from fixed rules.
 
-On Lichess it also reviews every variant: **Chess960**, **Three-check**, **King of the Hill**, **Atomic**, **Crazyhouse**, **Antichess**, **Horde** and **Racing Kings**. On Chess.com it reviews **Atomic**; its other variants are not supported yet.
+On both sites it also reviews **Chess960**, **Three-check**, **King of the Hill**, **Atomic**, **Crazyhouse**, **Antichess** (Giveaway on Chess.com), **Horde** and **Racing Kings**. Chess.com's other variants are not supported yet.
 
 Not affiliated with, endorsed by or sponsored by Chess.com or Lichess.
 
@@ -111,6 +111,8 @@ always stay.
   White at the bottom, as on Lichess.
 - Atomic opening moves count as Book when strong players on Lichess often play them and its analysis does not call them mistakes.
   `scripts/atomic-book.mjs` makes that list from the Lichess database.
+
+- On Chess.com, variant games with a custom starting position and Giveaway games with castling are not reviewed.
 
 ## What you can improve
 

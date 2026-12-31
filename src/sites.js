@@ -8,8 +8,20 @@
   const LICHESS_LIVE = new Set(['created', 'started']);
   // The kinds of chess that can be reviewed; the names are the keys of VARIANTS in core/variants.js.
   const LICHESS_VARIANTS = { standard: 'standard', fromPosition: 'standard', chess960: 'chess960', threeCheck: 'threeCheck', kingOfTheHill: 'kingOfTheHill', atomic: 'atomic', crazyhouse: 'crazyhouse', antichess: 'antichess', horde: 'horde', racingKings: 'racingKings' };
-  // Chess.com's names, in lower case, as in its addresses and PGN.
-  const CHESSCOM_VARIANTS = { atomic: 'atomic' };
+  // Chess.com's names for the type and the variant of a normal game.
+  const CHESSCOM_KINDS = { 'chess Standard': 'standard', 'chess960 Chess960': 'chess960' };
+  const USUAL_START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
+  // By Chess.com's names in the PGN, in lower case. start = the normal first position as Chess.com writes it, with
+  // marks of its own; any other one is a custom game, which may have other rules too.
+  const CHESSCOM_VARIANTS = {
+    atomic: { variant: 'atomic', start: USUAL_START },
+    giveaway: { variant: 'antichess', start: USUAL_START },
+    crazyhouse: { variant: 'crazyhouse', start: `&8&8a${USUAL_START}` },
+    'king of the hill': { variant: 'kingOfTheHill', start: 'rnbqkbnr/pppppppp/8/3^2^2a5/8/8/PPPPPPPP/RNBQKBNR' },
+    '3 check': { variant: 'threeCheck', start: 'rnbq+3kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQ+3KBNR' },
+    horde: { variant: 'horde', start: 'rnbqkbnr/pppppppp/8/1PP2PP1/PPPPPPPP/PPPPPPPP/PPPPPPPP/PPPPPPPP' },
+    'racing kings': { variant: 'racingKings', start: '^8a8/8/8/8/8/8/krbnNBRK/qrbnNBRQ' },
+  };
   // Lichess pages whose path happens to look like an 8-character game id.
   const LICHESS_PAGES = new Set(['analysis', 'training', 'practice', 'features']);
 
@@ -21,7 +33,7 @@
    */
   const CHESSCOM_PLAY = /^\/(?:play|live|variants|4-player-chess|game|daily\/game)(?:\/|$)/;
   /** A variant game gets the number of the shown move in its address, but only after it has ended. */
-  const CHESSCOM_VARIANT_OVER = /^\/variants\/(?:([\w-]+)\/)?game\/(\d+)\/\d+\/\d+\/?$/;
+  const CHESSCOM_VARIANT_OVER = /^\/variants\/(?:[\w-]+\/)?game\/(\d+)\/\d+\/\d+\/?$/;
 
   /** What a URL is: null (not a game), {playing:true}, or a game reference. variantPage = the game is read from the page. */
   function parseUrl(href) {
@@ -37,7 +49,7 @@
       const m = path.match(/^\/(?:analysis\/)?game\/(?:(live|daily)\/)?(\d+)(?:\/|$)/);
       if (m) return { site: 'chesscom', id: m[2], pool: m[1] || null, orientation: null };
       const v = path.match(CHESSCOM_VARIANT_OVER);
-      if (v) return { site: 'chesscom', id: v[2], variantPage: url.pathname, variant: v[1] || null, orientation: null };
+      if (v) return { site: 'chesscom', id: v[1], variantPage: url.pathname, orientation: null };
       if (CHESSCOM_PLAY.test(path)) return { site: 'chesscom', playing: true };
     }
     return null;
@@ -137,9 +149,10 @@
     }
     if (!g.isFinished) return { state: 'live' };
     const h = g.pgnHeaders || {};
-    if ((g.type && g.type !== 'chess') || (h.Variant && h.Variant !== 'Standard')) {
-      return { state: 'unsupported', reason: 'Only standard chess can be reviewed' };
-    }
+    const kind = `${g.type || 'chess'} ${h.Variant || 'Standard'}`;
+    if (!Object.hasOwn(CHESSCOM_KINDS, kind)) return { state: 'unsupported', reason: 'Only standard chess and Chess960 can be reviewed' };
+    const variant = CHESSCOM_KINDS[kind];
+    if (variant === 'chess960' && !h.FEN) return { state: 'unknown', reason: 'Chess.com sent no starting position' };
     if (typeof g.moveList !== 'string') return { state: 'unknown', reason: 'Chess.com sent no move list' };
     let moves;
     try { moves = decodeTcn(g.moveList); } catch (e) { return { state: 'unknown', reason: e.message }; }
@@ -149,7 +162,7 @@
       game: {
         finished: true,
         site: 'chesscom',
-        variant: 'standard',
+        variant,
         id: ref.id,
         url: `https://www.chess.com/game/${ref.pool}/${ref.id}`,
         // The bottom player is the signed-in user when they played this game.
@@ -168,7 +181,7 @@
   const PGN_TAGS = /(?:\[\w+\s+"[^"]*"\]\s*){3,}/g;
   const PGN_RESULT = /^(?:1-0|0-1|1\/2-1\/2)/;
   const PGN_SKIP = /^(?:\s+|\{[^}]*\}|\d+(?::[WB])?\.+)/;   // comments and numbers such as 9... or 9:W.
-  const PGN_MOVE = /^(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?/;
+  const PGN_MOVE = /^(?:O-O(?:-O)?|[QRBN]?@[a-h][1-8]|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[KQRBN])?)[+#]?/;
   const PGN_ENDING = /^[A-Z](?=[\s{])/;   // how the game ended, e.g. R = resigned; not a move
 
   /** The moves up to the result, or null when something else comes first. */
@@ -181,7 +194,7 @@
       const skip = rest.match(PGN_SKIP);
       const move = !skip && !ended && rest.match(PGN_MOVE);
       const ending = !skip && !move && !ended && rest.match(PGN_ENDING);
-      if (move) moves.push(move[0]);
+      if (move) moves.push(move[0].replace(/^@/, 'P@'));   // Chess.com leaves out the P of a dropped pawn
       if (ending) ended = true;
       const found = skip || move || ending;
       if (!found) return null;
@@ -196,18 +209,19 @@
    */
   function readVariantPage(ref, doc) {
     const unsupported = reason => ({ state: 'unsupported', reason });
-    const variantOf = name => (Object.hasOwn(CHESSCOM_VARIANTS, name.toLowerCase()) ? CHESSCOM_VARIANTS[name.toLowerCase()] : null);
-    if (ref.variant && !variantOf(ref.variant)) return unsupported('This Chess.com variant cannot be reviewed yet');
     for (const text of [doc.body.textContent, ...[...doc.querySelectorAll('textarea, input')].map(e => e.value)]) {
       for (const block of text.matchAll(PGN_TAGS)) {
         const tags = Object.fromEntries([...block[0].matchAll(PGN_TAG)].map(m => [m[1], m[2]]));
         if (!tags.Site?.endsWith(`/game/${ref.id}`)) continue;
         if (tags.GameOver !== '1') return { state: 'live' };
-        const variant = variantOf(tags.Variant || '');
-        if (!variant) return unsupported('This Chess.com variant cannot be reviewed yet');
+        const name = (tags.Variant || '').toLowerCase();
+        if (!Object.hasOwn(CHESSCOM_VARIANTS, name)) return unsupported('This Chess.com variant cannot be reviewed yet');
+        const { variant, start } = CHESSCOM_VARIANTS[name];
+        if (!tags.FEN?.startsWith(`${start} w `)) return unsupported('Games with a custom starting position cannot be reviewed');
         const moves = readMoves(text.slice(block.index + block[0].length), tags.Result);
         if (!moves) return unsupported('The moves of this game could not be read');
         if (moves.length < 2) return unsupported('Too few moves to review');
+        if (variant === 'antichess' && moves.some(m => m.startsWith('O-O'))) return unsupported('Giveaway games with castling cannot be reviewed');
         return {
           state: 'finished',
           game: {
@@ -220,7 +234,8 @@
             white: { name: tags.White || 'White', title: '', rating: Number(tags.WhiteElo) || null },
             black: { name: tags.Black || 'Black', title: '', rating: Number(tags.BlackElo) || null },
             result: tags.Result.replace('1/2-1/2', '½-½'),
-            startFen: tags.FEN ? tags.FEN.split(' ').slice(0, 6).join(' ') : null,   // Chess.com adds fields of its own
+            wonOnTime: tags.Termination === 'Forfeit on time' && tags.Result !== '1/2-1/2',
+            startFen: null,
             moves,
           },
         };

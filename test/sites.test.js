@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { read, sites } from './helpers.js';
+import { replay } from '../src/core/review.js';
 
 const lichess = JSON.parse(read('./fixtures/lichess-finished.json'));
 const L = { site: 'lichess', id: 'q7ZvsdUF' };
@@ -144,4 +145,19 @@ test('knows when a game was won on time', () => {
   assert.equal(onChesscom({ Termination: 'Ann won on time' }), true);
   assert.equal(onChesscom({ Termination: 'Ann won by resignation' }), false);
   assert.equal(onChesscom({}), false);
+});
+
+test('chess.com: Chess960 comes with its starting position, other kinds are refused', () => {
+  // Made up: 1. e3 e6, then both castle, written as the king moving onto its rook.
+  const fen = '1r3kr1/pppppppp/8/8/8/8/PPPPPPPP/1R3KR1 w GBgb - 0 1';
+  const game = { isFinished: true, type: 'chess960', moveList: 'mu0Sfg9!', pgnHeaders: { Variant: 'Chess960', FEN: fen, Result: '1-0' } };
+  const { state, game: read960 } = sites.readGame(C, { game });
+  assert.equal(state, 'finished');
+  assert.deepEqual([read960.variant, read960.startFen], ['chess960', fen]);
+  assert.deepEqual(replay(read960).moves.map(m => m.san), ['e3', 'e6', 'O-O', 'O-O']);
+  assert.equal(sites.readGame(C, { game: { ...game, isFinished: false } }).state, 'live');
+  assert.equal(sites.readGame(C, { game: { ...game, pgnHeaders: { Variant: 'Chess960' } } }).state, 'unknown');
+  for (const other of [{ type: 'bughouse' }, { type: 'chess' }, { pgnHeaders: { FEN: fen, Variant: 'Crazyhouse' } }]) {
+    assert.equal(sites.readGame(C, { game: { ...game, ...other } }).state, 'unsupported');
+  }
 });
