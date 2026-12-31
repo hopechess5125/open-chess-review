@@ -19,7 +19,7 @@ export const LABELS = {
 
 // Winning chances lost, in percent. Chess.com's published limits are 10 for a Mistake and 20 for a Blunder; these
 // two agree better with the labels it really gives (measured in games of players rated around 1900).
-const BLUNDER = 25;
+export const BLUNDER = 25;
 export const BANDS = [[2, 'excellent'], [5, 'good'], [8, 'inaccuracy'], [BLUNDER, 'mistake'], [Infinity, 'blunder']];
 
 const NEARLY_BEST = 3;        // a Brilliant move may be this far from the best one

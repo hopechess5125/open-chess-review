@@ -134,3 +134,14 @@ test('a result shown on a Lichess page is noticed', () => {
   assert.equal(sites.showsResult(C, page(true)), false);
   assert.equal(sites.showsResult(null, page(true)), false);
 });
+
+test('knows when a game was won on time', () => {
+  const onLichess = facts => sites.readGame(L, { ...lichess, ...facts }).game.wonOnTime;
+  assert.equal(onLichess({ status: 'outoftime', winner: 'white' }), true);
+  assert.equal(onLichess({ status: 'outoftime', winner: undefined }), false, 'a draw');
+  assert.equal(onLichess({ status: 'resign', winner: 'white' }), false);
+  const onChesscom = pgnHeaders => sites.readGame(C, { game: { isFinished: true, moveList: 'mC0K', pgnHeaders } }).game.wonOnTime;
+  assert.equal(onChesscom({ Termination: 'Ann won on time' }), true);
+  assert.equal(onChesscom({ Termination: 'Ann won by resignation' }), false);
+  assert.equal(onChesscom({}), false);
+});

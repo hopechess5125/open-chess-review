@@ -63,6 +63,7 @@ button:disabled { opacity: .45; cursor: default; }
 #tip { margin: 8px 0 0; font-size: 14px; }
 #coach { min-height: 172px; }
 #coach p { font-size: 16px; }
+#coach .joke { font-style: italic; }
 progress { width: 100%; accent-color: var(--accent); }
 .verdict { display: flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 700; margin-bottom: 8px; }
 .verdict .score { margin-left: auto; font-size: 14px; background: var(--panel); padding: 2px 9px; border-radius: 6px; font-variant-numeric: tabular-nums; }

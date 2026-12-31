@@ -8,5 +8,4 @@ export const TIPS = [
   'Reviews pause while a live game is open in another tab.',
   'Can\'t see the button after a Chess.com variant game? Refresh the page.',
   '42',
-  'Blood for the blood god!',
 ];

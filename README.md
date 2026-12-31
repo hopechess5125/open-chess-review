@@ -86,6 +86,12 @@ change nothing in the report or in what is saved.
 Chess.com does not publish its exact rules and also adjusts for rating, so labels will be similar to theirs, not
 identical. Reviews at other depths than Standard can differ on a few moves.
 
+## Jokes
+
+Some moves get a joke, such as a rook sacrifice, en passant or a queen given away. Each has its own rule, is told once per game and
+changes no label. It goes below the explanation, or takes its place when the joke already says what happened; the engine's lines
+always stay.
+
 ## Variants
 
 - Chess960 uses the normal Stockfish. Three-check, King of the Hill, Atomic, Crazyhouse, Antichess, Horde and Racing Kings use Fairy-Stockfish, which knows their rules.

@@ -9,6 +9,7 @@ import { NAME, uciMove, uciOf } from './core/tactics.js';
 import { deepen } from './core/critical.js';
 import { completeLines } from './core/lines.js';
 import { destinations, dropSquares, judgeLast, movesBetween, pathOf, stepOf } from './core/explore.js';
+import { jokesFor } from './core/jokes.js';
 import { TIPS, TIP_MS } from './core/tips.js';
 import { DECIDE_MS, PATIENCE_MS, projectedMs, roughly, sampleFirst } from './core/speed.js';
 import { formatScore, negate, shortScore, winPercent } from './core/score.js';
@@ -45,6 +46,7 @@ const badge = (label, small) =>
 let game, variant, played, openings, board;
 let evals = [];
 let review = null;
+let jokes = new Map();     // of the finished review: move -> joke
 let me = 'w';              // the side whose games are saved
 let history = {};          // saved counts per player
 let ply = 0;
@@ -210,6 +212,7 @@ async function analyse() {
     await remember(built);
     if (run !== mine) return;
     review = built;
+    jokes = jokesFor(review.moves, game);
     gameEvals = complete;
     $('progress').hidden = true;
     renderReview();
@@ -524,10 +527,12 @@ function renderCoach() {
     return;
   }
   const m = own ? judgeOwn() : review.moves[ply - 1];
+  const joke = own ? null : jokes.get(m);
   const parts = m ? [
     el('div', { class: 'verdict' }, badge(m.label), `${m.move.san}: ${LABELS[m.label].name}`,
       el('span', { class: 'score' }, wonBy(m.after) ?? lostBy(m.after) ?? formatScore(m.whiteAfter))),
-    el('p', {}, m.text),
+    ...(joke?.instead ? [] : [el('p', {}, m.text)]),
+    ...(joke ? [el('p', { class: 'joke' }, joke.text)] : []),
   ] : [el('div', { class: 'verdict' }, own.steps[own.index].san), el('p', { class: 'dim' }, 'Looking at this move…')];
   // `before` = the steps between the game's position after `from` moves and the start of the line.
   const lineRow = (title, row, from, before) => el('div', { class: 'line' }, el('span', { class: 'dim' }, title),
