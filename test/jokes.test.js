@@ -129,6 +129,55 @@ test('a win on time in a bad position', () => {
   }
 });
 
+test('a king that takes the checking pawn, and one that walked too far', () => {
+  const child = '4k3/8/8/3p4/4K3/8/8/8 w - - 0 40';
+  assert.match(text(child, 'e4d5'), /^Officer, I drop-kicked that child/);
+  assert.equal(instead(child, 'e4d5'), true);
+  assert.equal(instead(child, 'e4d5', { label: 'mistake', loss: 15, best: 'e4d4' }), false);
+  assert.equal(text('4k3/8/8/4p3/4K3/8/8/8 w - - 0 40', 'e4e5'), null, 'that pawn gave no check');
+
+  assert.equal(text('8/8/8/8/k1K5/8/8/7R w - - 0 60', 'h1a1'), 'You want to be a hero? Then DIE like one!');
+  assert.equal(text('8/8/8/8/K1k5/8/8/7r b - - 0 60', 'h1a1'), null, 'White on its own half');
+  assert.equal(text('8/8/8/K1k5/8/8/8/7r b - - 0 60', 'h1a1'), 'You want to be a hero? Then DIE like one!');
+});
+
+test('a comeback and a flawless win, for both sides', () => {
+  const games = { w: ['6k1/8/6K1/8/8/8/8/R7 w - - 0 60', 'a1a8', 1], b: ['r7/8/8/8/8/6k1/8/6K1 b - - 0 60', 'a8a1', -1] };
+  for (const [color, [fen, mate, sign]] of Object.entries(games)) {
+    const joke = (count, facts, worst) => {
+      const other = color === 'w' ? 'b' : 'w';
+      const earlier = Array.from({ length: count }, (_, i) => [
+        { ...played(fen, mate), after: new Chess(fen), whiteAfter: worst, label: 'best', ...(i === 3 ? facts : {}) },
+        { ...played(fen, mate), after: new Chess(fen), move: { color: other, flags: 'n' }, whiteAfter: worst, label: 'blunder' },
+      ]).flat();
+      const last = played(fen, mate, { whiteAfter: { mate: 0 } });
+      return jokesFor([...earlier, last]).get(last)?.text ?? null;
+    };
+    assert.equal(joke(19, {}, { cp: 0 }), 'If you wish to defeat me, train for another 100 years.', color);
+    assert.equal(joke(18, {}, { cp: 0 }), null, 'too short');
+    assert.equal(joke(19, { label: 'inaccuracy' }, { cp: 0 }), null, 'not flawless');
+    assert.equal(joke(5, {}, { cp: -500 * sign }), 'Technoblade never dies!', color);
+    assert.equal(joke(5, {}, { mate: -4 * sign }), 'Technoblade never dies!', color);
+    assert.equal(joke(5, {}, { cp: 500 * sign }), null, 'was winning all along');
+  }
+});
+
+test('six captures in a row, three by each player', () => {
+  const takes = (count, Board) => {
+    const quiet = played(ROOK, 'e1d1');
+    const row = Array.from({ length: count }, () => {
+      const m = played(ROOK, 'e1d1', {}, Board);
+      return { ...m, move: { ...m.move, captured: 'p' } };
+    });
+    const jokes = jokesFor([quiet, ...row, quiet]);
+    return [...jokes].map(([m, joke]) => [row.indexOf(m) + 1, joke.text, joke.instead]);
+  };
+  assert.deepEqual(takes(6), [[6, 'Violence is the only universal language.', false]]);
+  assert.deepEqual(takes(8), [[6, 'Violence is the only universal language.', false]]);
+  assert.deepEqual(takes(5), []);
+  assert.deepEqual(takes(6, Antichess), [], 'captures are compulsory there');
+});
+
 test('each joke is told once per game, and a move gets one at most', () => {
   const [a, b] = [played(ROOK, 'e1e5'), played(ROOK, 'e1e5')];
   const jokes = jokesFor([a, b]);
